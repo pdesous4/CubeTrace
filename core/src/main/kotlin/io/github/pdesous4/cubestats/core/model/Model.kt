@@ -1,0 +1,68 @@
+package io.github.pdesous4.cubestats.core.model
+
+import java.util.UUID
+
+/** Penalty attached to a solve. The stored time never includes it. */
+enum class Penalty { OK, PLUS2, DNF }
+
+/** Where a solve came from. */
+enum class SolveSource { TIMER, IMPORT, SMART_CUBE }
+
+/** How a split was captured. */
+enum class SplitSource { MANUAL, AUDIO, SMART_CUBE }
+
+/** A phase boundary inside a solve, e.g. "cross" ended at [offsetMs] after the start. */
+data class Split(
+    val phase: String,
+    val offsetMs: Long,
+    val source: SplitSource = SplitSource.MANUAL,
+    val edited: Boolean = false,
+)
+
+/**
+ * One solve.
+ *
+ * [timeMs] is the raw time WITHOUT any penalty. Use [effectiveMs] for the
+ * time that counts. [solvedAt] is UTC epoch milliseconds, or null when an
+ * imported file has no date.
+ */
+data class Solve(
+    val timeMs: Long,
+    val penalty: Penalty = Penalty.OK,
+    val solvedAt: Long? = null,
+    val scramble: String = "",
+    val comment: String = "",
+    val id: String = newId(),
+    val event: String? = null,
+    val cubeId: String? = null,
+    /** Id of the solve whose scramble this one retried. Null for a normal solve. */
+    val retryOf: String? = null,
+    val splits: List<Split> = emptyList(),
+    val source: SolveSource = SolveSource.TIMER,
+) {
+    val isDnf: Boolean get() = penalty == Penalty.DNF
+    val isRetry: Boolean get() = retryOf != null
+
+    /** Counting time in ms: +2 applied, DNF = +Infinity. */
+    val effectiveMs: Double
+        get() = when (penalty) {
+            Penalty.OK -> timeMs.toDouble()
+            Penalty.PLUS2 -> (timeMs + PLUS_TWO_MS).toDouble()
+            Penalty.DNF -> Double.POSITIVE_INFINITY
+        }
+}
+
+/** A named group of solves for one event, e.g. "3x3 main". */
+data class Session(
+    val id: String,
+    val name: String,
+    /** WCA-style event or puzzle code when known, e.g. "333", "333oh", "2x2". */
+    val event: String? = null,
+    /** Which importer or feature produced it, e.g. "csTimer". */
+    val source: String = "CubeStats",
+    val solves: List<Solve> = emptyList(),
+)
+
+const val PLUS_TWO_MS = 2000L
+
+fun newId(): String = UUID.randomUUID().toString()

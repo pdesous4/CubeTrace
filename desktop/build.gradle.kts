@@ -1,0 +1,38 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.compose)
+}
+
+kotlin {
+    jvmToolchain(25)
+}
+
+dependencies {
+    implementation(project(":core"))
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(libs.kotlinx.coroutines.swing)
+}
+
+compose.desktop {
+    application {
+        mainClass = "io.github.pdesous4.cubestats.desktop.MainKt"
+        jvmArgs += "--enable-native-access=ALL-UNNAMED"
+        nativeDistributions {
+            targetFormats(TargetFormat.Msi)
+            packageName = "CubeStats"
+            packageVersion = "0.1.0"
+            description = "Rubik's cube timer and stats"
+            vendor = "Patrick De Sousa"
+            licenseFile.set(rootProject.file("LICENSE"))
+            windows {
+                menu = true
+                shortcut = true
+                upgradeUuid = "8f3c2a61-4d7e-4b9a-9c1e-2a5b7d0e6f13"
+            }
+        }
+    }
+}

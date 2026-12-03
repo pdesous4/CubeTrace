@@ -1,0 +1,363 @@
+# CubeStats: Project Plan
+
+> **Status:** planning (draft, 2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
+
+---
+
+## 1. Goals and non-goals
+
+### Goals
+- A **local-first desktop app** for timing Rubik's cube solves and analysing them in depth: stats, charts, splits and 3D playback.
+- **Personal tool first.** Patrick is the main user, and it may be shared with the Western Rubik's cube club.
+- **Resume value.** It's a real Kotlin/JVM project with interesting engineering: an on-device audio pipeline, BLE protocol decoding, a hand-written 3D renderer and charts.
+- **Open source (MIT).**
+
+### Non-goals (for now)
+- No server, accounts, sync, multiplayer or community features. They're tracked in [§11](#11-later--backlog) and kept possible by the [server-ready rules](#43-server-ready-rules).
+- No mobile app or PWA.
+- No macOS or Linux builds until someone asks. The code stays cross-platform; only the installers are per-OS.
+
+---
+
+## 2. Tech stack
+
+| Concern | Choice | Notes |
+|---|---|---|
+| Language | **Kotlin** (JVM) | |
+| JDK | **Temurin 25 LTS** | Newest LTS. Fall back to Temurin 21 LTS if any tool in the chain doesn't support 25 yet |
+| Build | Gradle (Kotlin DSL) + version catalog | Use the Gradle wrapper; no global Gradle install needed |
+| UI | **Compose Multiplatform (Desktop)** | Material 3, dark and light themes |
+| Concurrency | kotlinx.coroutines | Timer ticks, audio pipeline, BLE events |
+| Serialization | kotlinx.serialization | csTimer JSON, export, settings, BLE helper IPC |
+| Storage | SQLite via **SQLDelight** | Type-safe SQL and migrations |
+| Scrambles | **TNoodle** (official WCA scrambler, Java) | Verify Maven coordinates and license when adding it |
+| Speech keywords | **Vosk** (offline, Java bindings) | Grammar-restricted to the user's keywords |
+| Voice activity detection | **Silero VAD** via ONNX Runtime (Java) | Rejects cube clack noise |
+| Audio I/O | `javax.sound.sampled` | Mic capture, cue beeps, Stackmat line-in |
+| BLE (smart cubes) | **C# helper process** (.NET, Windows Bluetooth API) over stdin/stdout | Decided after the spike; SimpleBLE as fallback |
+| Charts and 3D | Hand-drawn on **Compose Canvas** | No chart or 3D library, on purpose |
+| Tests | kotlin.test + JUnit 5 | |
+| CI/CD | GitHub Actions | Build and test on push; `.msi` built on `v*` tag |
+
+All versions are pinned to the latest stable release when the project is scaffolded.
+
+---
+
+## 3. Architecture
+
+```
+┌──────────────────────────── desktop (Compose app) ────────────────────────────┐
+│  ui/        screens, components, charts (Canvas), render3d (Canvas)          │
+│  timer/     TimerStateMachine wiring, key handling, inspection cues          │
+│  audio/     mic capture, ring buffer, VAD, Vosk, onset detection, Stackmat   │
+│  bluetooth/ SmartCubeTransport impl → spawns ble-helper.exe                  │
+│  data/      SQLDelight DB, repositories, migrations, settings                │
+└───────────────────────────────┬──────────────────────────────────────────────┘
+                                │ depends on
+┌───────────────────────────────▼──────────── core (pure Kotlin/JVM) ───────────┐
+│  model/     Solve, Session, Split, Penalty, Event, Cube, MoveStream          │
+│  time/      parse/format "1:02.34", "DNF(12.34)"                             │
+│  stats/     trimmed averages, rolling sorted window, summary, PBs, sub-X    │
+│  parse/     csTimer JSON/CSV, Twisty Timer, generic CSV                      │
+│  export/    CSV / JSON writers                                               │
+│  scramble/  TNoodle wrapper                                                  │
+│  cube/      cube state, move notation, CFOP phase detector, reconstruction   │
+│  smartcube/ protocol decoders (bytes → moves), per brand                     │
+│  math/      Vec3, Mat3, Quaternion (used by render3d and gyro)               │
+│  timer/     TimerStateMachine (pure, uses an injected clock)                 │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+native/ble-helper/   C# console app (Windows Bluetooth API) ⇄ JSON lines over stdio
+```
+
+**Rules**
+- `core` has **no** Compose, SQL, file I/O, audio or Bluetooth. It's pure logic with injected clocks, so it can be tested and reused by a future server.
+- The UI never touches SQL directly. It goes through repository interfaces (`SolveRepository`, `SessionRepository`, `SettingsRepository`).
+- Hardware (mic, BLE, Stackmat) sits behind interfaces with fake implementations for tests and demos.
+
+---
+
+## 4. Data model
+
+### 4.1 Tables (SQLite)
+
+| Table | Key columns |
+|---|---|
+| `session` | `id` UUID, `name`, `event` (333, 222, …), `sort_order`, timestamps |
+| `solve` | `id` UUID, `session_id`, `time_ms` (raw, **without** penalty), `penalty` (OK / PLUS2 / DNF), `scramble`, `event`, `cube_id?`, `comment?`, `solved_at` (epoch ms UTC), `retry_of?` (solve id), `source` (timer / import / smartcube), `import_key?` (dedupe), timestamps |
+| `split` | `id`, `solve_id`, `phase` (cross / f2l / oll / pll / custom label), `offset_ms`, `source` (manual / audio / smartcube), `edited` bool |
+| `solve_moves` | `solve_id`, `encoding_version`, `data` BLOB (compact move + ms offset stream, optional gyro quaternions) |
+| `cube` | `id` UUID, `name`, `puzzle`, `notes`, `retired` bool, timestamps |
+| `setting` | `key`, `value` (JSON) |
+| `goal` | `id`, `metric` (e.g. ao100), `target_ms`, `deadline?`, `session_id?` / `event?` |
+
+Every table except `setting` has `created_at`, `updated_at` and `deleted_at`.
+
+### 4.2 Rules
+- **Store raw solves only; never store averages.** Compute stats from the data each time, with caching in memory.
+- Effective time = `time_ms + 2000` if +2. DNF = +∞.
+- Retries are always stored. Whether they count is a stats-time filter (see the retry feature).
+- Soft delete: setting `deleted_at` lets undo work by clearing it.
+
+### 4.3 Server-ready rules
+- Use UUIDs, never auto-increment IDs.
+- `updated_at` on every write; `deleted_at` instead of DELETE.
+- Use schema migrations (`.sqm` files) from v1.
+- All times are UTC epoch ms.
+
+---
+
+## 5. Feature specs
+
+### 5.1 Timer
+**State machine** (in `core/timer`, tested with a fake clock):
+```
+Idle ─press─▶ Holding ─(held ≥ armDelay)─▶ Armed(green) ─release─▶ [Inspection] ─press/release─▶ Running ─any key─▶ Stopped ─▶ Idle
+              └─release early─▶ Idle
+```
+- Arm delay is configurable from 0.30 to 0.55 s (default 0.30). The timer turns red while holding and green when armed.
+- Timing uses `System.nanoTime()`, captured in the key event handler and not on the next frame.
+- **Inspection** (optional): 15 s countdown, with a cue (beep plus flash) at 8 s and 12 s. Stopping between 15 and 17 s gives an automatic +2; over 17 s gives an automatic DNF.
+- **Distraction-free mode:** hide the running time and dim the UI.
+- Display precision: 0.01 s (setting for 0.001).
+- After a solve, keyboard shortcuts for OK / +2 / DNF / delete / comment / retry.
+
+### 5.2 Scrambles
+- TNoodle generates them; the next scramble is pre-generated in the background so it's ready instantly.
+- 3x3 for the MVP, then the other WCA events (2x2–7x7, Pyraminx, Skewb, Megaminx, Square-1, Clock). OH and BLD reuse 3x3 scrambles with their own session event.
+- Preview: TNoodle's 2D net first, then the 3D renderer for NxN.
+- The scramble is saved with every solve.
+
+### 5.3 Retry scramble
+- A **Retry** button and hotkey make the next attempt use the same scramble.
+- The retry is saved with `retry_of` pointing at the original solve.
+- Setting **"Exclude retry times from stats"**, default **on** *(confirm the direction)*.
+- In the solve list, retries show with a ↻ marker.
+
+### 5.4 Sessions and solve management
+- Create, rename, reorder and delete sessions. Each session has an event.
+- Edit a solve's penalty, comment and cube after the fact.
+- Delete with undo (soft delete); "delete last solve" hotkey.
+- Gear: tag solves with the cube used, with a default cube per session.
+
+### 5.5 Statistics (`core/stats`)
+- Single, mo3, ao5, ao12, ao50, ao100, ao1000 (current and best).
+- WCA trimming: drop ceil(5%) per side; more DNFs than the trim count makes the average a DNF. mo3 is DNF if any solve is DNF.
+- Rolling averages use a sorted sliding window (binary-search insert/remove).
+- Summary: count, DNFs, +2s, best/worst single, mean, sample std dev, total time.
+- Sub-X %: share of solves under a threshold (user-defined thresholds).
+- PB progression for single and each average.
+- Filters: date range, session, event, cube, time of day, retries included or excluded.
+- Cube comparison: the same stats for each cube side by side.
+- Goals: target metric and deadline, with a progress bar and a projection from the trend.
+
+### 5.6 Charts (Canvas)
+Style rules from the design notes:
+- Series colors: blue `#257de0` / `#338ced` and orange `#f47230` / `#e76624` (light / dark).
+- 2px lines; bars at most 24px wide with a 4px rounded top and 2px gaps.
+- Thin gridlines, text in text colors, never a dual axis.
+- The legend is always shown, with a crosshair tooltip.
+
+| Chart | Details |
+|---|---|
+| Progress | Gray dots for singles, ao12 (blue) and ao100 (orange) lines, y-axis clipped at Q3 + 3·IQR, zoom/pan |
+| Histogram | Nice bin widths (0.5 s / 1 s / 2 s…), mean and median markers |
+| PB history | Step chart of when each PB fell |
+| Per-phase | Stacked bars or lines of cross/F2L/OLL/PLL time over time |
+| Session/cube compare | Small multiples, never overlaid on a dual axis |
+
+### 5.7 Import and export
+- **Import:** csTimer JSON and CSV, then Twisty Timer and generic CSV. Flow: choose file → preview the sessions found → choose which to import → map to existing or new sessions. Dedupe on `import_key` (date + time + scramble).
+- **Export:** CubeStats JSON (lossless, including splits and moves) and CSV. Possibly a csTimer-compatible export later.
+- Export doubles as backup, with an optional automatic backup on exit.
+
+### 5.8 Splits
+Every source writes the same `split` rows, so per-phase stats work no matter how splits were captured.
+
+1. **Manual:** tap a key at each phase change (the number of phases is configurable).
+2. **Click/whistle trigger:** onset detection only, no ML.
+3. **Spoken keywords:** see the pipeline below.
+4. **Correction UI** after the solve: drag split markers on a waveform/timeline.
+
+**Audio pipeline**
+```
+Mic (48 kHz mono) → ring buffer (~3 s) → Silero VAD (speech vs clack)
+                                       → Vosk (grammar = user keywords + [unk])
+keyword recognised ─▶ search back in buffer for the VAD speech onset ─▶ split time = onset, NOT detection time
+```
+- Clock alignment: map the audio frame position to `nanoTime`, plus a measured input latency.
+- Calibration wizard: (1) record turning noise for the VAD threshold, (2) record each keyword 3 times, (3) a clap test to measure latency.
+- Everything runs on-device; no network.
+- **Stretch:** passive splits from gaps in turning sound, plus an estimate of turn count and TPS from turn onsets.
+
+### 5.9 Smart cubes
+**Layers:** transport (desktop) → protocol decoder (core) → cube state + analysis (core).
+
+- **Transport:** the `SmartCubeTransport` interface. The Windows implementation spawns `ble-helper.exe`, which handles scan, connect and subscribe and streams `{"type":"notify","data":"<base64>"}` JSON lines over stdio.
+- **Protocols:** start with the cube Patrick owns *(open)*. GAN cubes use AES encryption with a per-device key. Implement from public protocol documentation or MIT-licensed sources (for example `gan-web-bluetooth`; check its license). **Don't copy csTimer code (GPL).**
+- **Analysis:**
+  - Cube state from the scramble plus moves, and detection of cube rotation/orientation.
+  - CFOP phases (cross colour configurable or auto): cross done → F2L pairs 1–4 → OLL (last layer oriented) → PLL (solved).
+  - Move count, TPS (overall and per phase), recognition (pause) vs execution time.
+  - Moves are stored in `solve_moves`, which enables playback.
+- Auto-start the timer on the first move, and stop it when the cube reaches the solved state.
+- Connection UI: scan list, battery level, "mark cube as solved" reset.
+
+### 5.10 3D renderer and playback
+- **Renderer:** NxN cube on Canvas. Stickers are quads; project with a rotation matrix or quaternion, sort by depth (painter's algorithm), and add simple shading per face. Layer-turn animation rotates that slice's stickers with easing. Drag to rotate the camera.
+- **Used for:** 3D scramble preview, smart cube live view, playback, and later a virtual cube.
+- **Playback:**
+  - Play/pause, speed 0.25x–4x, step ±1 move, timeline scrubber.
+  - Split markers on the timeline with click-to-jump, and the move list highlighted in sync.
+  - Optionally use the cube's gyro data to follow how the solver actually held it.
+  - Pasted reconstructions (alg text) can also be animated.
+
+### 5.11 Settings
+Arm delay, inspection on/off, cue sounds, timer precision, distraction-free mode, retry exclusion, theme, keyboard shortcuts, split keywords, audio device, default cube.
+
+---
+
+## 6. Roadmap
+
+Each phase ends with something usable. ⭐ = resume-ready milestone.
+
+### Phase 0: Setup
+- [ ] Install Temurin JDK 25 and point IntelliJ at it.
+- [ ] `git init` and create `main`; merge `.gitignore` (Gradle, IntelliJ, `CLAUDE.local.md`).
+- [ ] Gradle wrapper, `settings.gradle.kts` (`core`, `desktop`), `libs.versions.toml`.
+- [ ] MIT `LICENSE`, `README.md`, `docs/PLAN.md`.
+- [ ] GitHub Actions: `./gradlew build` on `windows-latest`.
+- [ ] An empty Compose window opens; `core` has one passing test.
+
+### Phase 1: Core and spikes
+- [ ] Port `types.ts` → `model/` with the new schema fields.
+- [ ] Port `time.ts`, `stats.ts`, `sample.ts`; add sub-X and filters.
+- [ ] Port all parsers (csTimer JSON/CSV, Twisty, generic CSV).
+- [ ] Port the 16 tests; add a perf test (rolling ao1000 over 50k solves in under 1 s).
+- [ ] `TimerStateMachine` with fake-clock tests.
+- [ ] **Spike A, BLE:** C# helper connects to Patrick's cube and prints raw notifications in the Kotlin app.
+- [ ] **Spike B, audio:** capture mic, run Vosk with a 4-word grammar, print keyword and time.
+- [ ] **Ask before deleting** the TS prototype.
+
+### Phase 2: Timer, scrambles, sessions (MVP 1–3)
+- [ ] SQLDelight schema v1, migrations, repositories.
+- [ ] App shell: nav (Timer / Solves / Stats / Charts / Settings), light and dark themes.
+- [ ] Timer screen with hold-to-arm, inspection with cues, distraction-free mode.
+- [ ] TNoodle 3x3 scrambles with 2D preview.
+- [ ] Penalties, comments, delete/undo, retry scramble.
+- [ ] Sessions CRUD; settings screen.
+
+### Phase 3: Stats and progress chart (MVP 4) ⭐
+- [ ] Stats tiles, current/best averages table, solves table (sort, filter, edit).
+- [ ] Progress chart (Canvas) with crosshair tooltip.
+- [ ] Sample data generator for the demo.
+- [ ] README screenshots → **put it on the resume.**
+
+### Phase 4: Import and export (MVP 5)
+- [ ] csTimer import flow with preview and dedupe; Twisty Timer import.
+- [ ] JSON and CSV export; automatic backup.
+
+### Phase 5: Splits (MVP 6)
+- [ ] Manual splits; per-phase stats and chart.
+- [ ] Click/whistle onset trigger.
+- [ ] Vosk + VAD keyword splits with look-back timestamps.
+- [ ] Calibration wizard; post-solve correction UI.
+
+### Phase 6: v0.1 release
+- [ ] `packageMsi` via the Compose Gradle plugin; app icon.
+- [ ] GitHub Actions release on `v*` tag that uploads the `.msi`.
+- [ ] Share with the cube club.
+
+### Phase 7: Smart cubes and 3D
+- [ ] 3D renderer (static, then animated turns, then camera drag); 3D scramble preview.
+- [ ] Production BLE helper (packaging, reconnects, errors).
+- [ ] Protocol decoder for Patrick's cube; cube state + CFOP detector (tested on recorded sessions).
+- [ ] Auto-start/stop timer, auto splits, move stream storage.
+- [ ] Playback screen.
+- [ ] Additional brands.
+
+### Phase 8: Post-MVP features
+Roughly in priority order:
+- All WCA events.
+- Histogram, PB history, session and cube comparison.
+- Gear tracking UI and goals.
+- OLL/PLL/ZBLL trainers with per-case times and weak-case highlighting; cross trainer.
+- Stackmat input.
+- Passive audio splits and TPS.
+- Virtual cube (keyboard controls).
+- Themes, custom layout and full keyboard shortcuts.
+
+---
+
+## 7. Testing strategy
+
+| Area | How |
+|---|---|
+| Stats | Unit tests for WCA trimming and DNF rules; rolling result == direct computation on random data; perf test |
+| Parsers | Real anonymised export fixtures in `core/src/test/resources` |
+| Timer | State machine tests with a fake clock (arm delay, inspection +2/DNF edges at 15.00 s / 17.00 s) |
+| Audio | Offline tests on recorded `.wav` fixtures: keyword detected, onset within ±30 ms, clacks rejected |
+| Smart cube | Recorded BLE packet logs → expected moves; recorded solves → expected CFOP splits |
+| Cube model | Move application, inverse, and scramble + solution = solved |
+| Storage | Migration tests (v1 database → latest) |
+| UI | Light: a few screenshot or smoke tests; mostly manual |
+
+---
+
+## 8. Risks
+
+| Risk | Likelihood | Mitigation |
+|---|---|---|
+| BLE on the JVM | Medium | Spike A in Phase 1; C# helper; SimpleBLE fallback |
+| GAN encryption or protocol changes across models | Medium | Start with one owned cube; keep decoders isolated and tested with captured packets |
+| Audio split accuracy (latency, clack false positives) | Medium | Spike B; look-back onset; calibration; manual correction UI as a safety net |
+| Vosk model size (~50 MB) bloats the installer | Low | Download the model on first use of audio splits |
+| TNoodle packaging or license | Low | Check early in Phase 2 |
+| Scope creep vs the job-hunt timeline | **High** | Protect the ⭐ milestone; everything after Phase 3 is optional polish |
+| Compose Desktop rough edges (keyboard focus, packaging) | Low/Med | Keep the UI simple; check packaging early with an empty app |
+
+---
+
+## 9. Repository layout (planned)
+
+```
+CubeStats/
+├─ core/src/{main,test}/kotlin/...      # pure logic
+├─ desktop/src/main/kotlin/...          # Compose app
+├─ desktop/src/main/sqldelight/...      # schema + migrations
+├─ native/ble-helper/                   # C# project
+├─ docs/PLAN.md
+├─ gradle/libs.versions.toml
+├─ .github/workflows/{ci,release}.yml
+├─ LICENSE  README.md  settings.gradle.kts  build.gradle.kts
+```
+
+---
+
+## 10. Definition of done (per feature)
+- Logic is in `core` with tests.
+- It works with the keyboard alone.
+- It looks right in both light and dark themes.
+- No regressions in `./gradlew test`.
+- README updated if the feature is visible to users.
+
+---
+
+## 11. Later / backlog
+- **Server (Spring Boot, Kotlin):** accounts (JWT), cross-device sync (last-write-wins on `updated_at`), PostgreSQL, Docker, AWS.
+- **Community:** public profiles, leaderboards, race rooms (WebSockets).
+- **Platforms:** macOS/Linux installers (Actions matrix), Android (Compose, reusing `core`).
+
+---
+
+## 12. Open decisions
+1. ~~JDK~~: **Temurin 25 LTS** (decided 2026-12-03; 21 as fallback).
+2. ~~Storage library~~: **SQLDelight** (decided).
+- **Package:** `io.github.pdesous4.cubestats` (decided).
+- **Git:** local only for now; Patrick creates the GitHub repo and pushes later.
+3. **Smart cube model** Patrick owns (decides the first protocol and Spike A).
+4. **Retry setting direction:** "exclude retries from stats" defaulting to on. Correct?
+5. **Retry scope:** only the scramble just used, or also "retry this scramble" on old solves?
+6. **Split phases:** fixed CFOP (cross/F2L/OLL/PLL), or user-defined phases (Roux, ZZ)?
+7. **Vosk model:** bundled vs downloaded on first use.
+8. **CLAUDE.md / CLAUDE.local.md:** update to the local-first plan once this plan is accepted.

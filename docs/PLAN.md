@@ -1,6 +1,6 @@
 # CubeStats: Project Plan
 
-> **Status:** planning (draft, 2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
+> **Status:** Phase 0 done, Phase 1 core port done (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
 
 ---
 
@@ -222,22 +222,22 @@ Arm delay, inspection on/off, cue sounds, timer precision, distraction-free mode
 Each phase ends with something usable. ⭐ = resume-ready milestone.
 
 ### Phase 0: Setup
-- [ ] Install Temurin JDK 25 and point IntelliJ at it.
-- [ ] `git init` and create `main`; merge `.gitignore` (Gradle, IntelliJ, `CLAUDE.local.md`).
-- [ ] Gradle wrapper, `settings.gradle.kts` (`core`, `desktop`), `libs.versions.toml`.
-- [ ] MIT `LICENSE`, `README.md`, `docs/PLAN.md`.
-- [ ] GitHub Actions: `./gradlew build` on `windows-latest`.
-- [ ] An empty Compose window opens; `core` has one passing test.
+- [x] Install Temurin JDK 25 and point IntelliJ at it.
+- [x] `git init` and create `main`; merge `.gitignore` (Gradle, IntelliJ, `CLAUDE.local.md`).
+- [x] Gradle wrapper, `settings.gradle.kts` (`core`, `desktop`), `libs.versions.toml`.
+- [x] MIT `LICENSE`, `README.md`, `docs/PLAN.md`.
+- [x] GitHub Actions: `./gradlew build` on `windows-latest`.
+- [x] An empty Compose window opens; `core` has one passing test.
 
 ### Phase 1: Core and spikes
-- [ ] Port `types.ts` → `model/` with the new schema fields.
-- [ ] Port `time.ts`, `stats.ts`, `sample.ts`; add sub-X and filters.
-- [ ] Port all parsers (csTimer JSON/CSV, Twisty, generic CSV).
-- [ ] Port the 16 tests; add a perf test (rolling ao1000 over 50k solves in under 1 s).
-- [ ] `TimerStateMachine` with fake-clock tests.
+- [x] Port `types.ts` → `model/` with the new schema fields.
+- [x] Port `time.ts`, `stats.ts`, `sample.ts`; add sub-X and filters.
+- [x] Port all parsers (csTimer JSON/CSV, Twisty, generic CSV).
+- [x] Port the 16 tests; add a perf test (rolling ao1000 over 50k solves in under 1 s).
+- [x] `TimerStateMachine` with fake-clock tests.
 - [ ] **Spike A, BLE:** C# helper connects to Patrick's cube and prints raw notifications in the Kotlin app.
 - [ ] **Spike B, audio:** capture mic, run Vosk with a 4-word grammar, print keyword and time.
-- [ ] **Ask before deleting** the TS prototype.
+- [x] Delete the TS prototype (approved 2026-12-03).
 
 ### Phase 2: Timer, scrambles, sessions (MVP 1–3)
 - [ ] SQLDelight schema v1, migrations, repositories.
@@ -360,4 +360,4 @@ CubeStats/
 5. **Retry scope:** only the scramble just used, or also "retry this scramble" on old solves?
 6. **Split phases:** fixed CFOP (cross/F2L/OLL/PLL), or user-defined phases (Roux, ZZ)?
 7. **Vosk model:** bundled vs downloaded on first use.
-8. **CLAUDE.md / CLAUDE.local.md:** update to the local-first plan once this plan is accepted.
+8. ~~CLAUDE.md~~: updated to the local-first plan. `CLAUDE.local.md` is private; Patrick updates it.

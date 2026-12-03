@@ -84,7 +84,8 @@ native/ble-helper/   C# console app (Windows Bluetooth API) ⇄ JSON lines over 
 | Table | Key columns |
 |---|---|
 | `session` | `id` UUID, `name`, `event` (333, 222, …), `sort_order`, timestamps |
-| `solve` | `id` UUID, `session_id`, `time_ms` (raw, **without** penalty), `penalty` (OK / PLUS2 / DNF), `scramble`, `event`, `cube_id?`, `comment?`, `solved_at` (epoch ms UTC), `retry_of?` (solve id), `source` (timer / import / smartcube), `import_key?` (dedupe), timestamps |
+| `solve` | `id` UUID, `session_id`, `time_ms` (raw, **without** penalty), `penalty` (OK / PLUS2 / DNF), `scramble`, `event`, `mode` (PRACTICE / COMP), `round_id?` (comp only), `cube_id?`, `comment?`, `solved_at` (epoch ms UTC), `retry_of?` (solve id, practice only), `source` (timer / import / smartcube), `import_key?` (dedupe), timestamps |
+| `comp_round` | `id` UUID, `session_id`, `event`, `started_at`, `completed_at?` (set when the 5th solve lands), timestamps. A round's solves are the `solve` rows with its `round_id`, in `solved_at` order |
 | `split` | `id`, `solve_id`, `phase` (cross / f2l / oll / pll / custom label), `offset_ms`, `source` (manual / audio / smartcube), `edited` bool |
 | `solve_moves` | `solve_id`, `encoding_version`, `data` BLOB (compact move + ms offset stream, optional gyro quaternions) |
 | `cube` | `id` UUID, `name`, `puzzle`, `notes`, `retired` bool, timestamps |
@@ -128,30 +129,43 @@ Idle ─press─▶ Holding ─(held ≥ armDelay)─▶ Armed(green) ─release
 - Preview: TNoodle's 2D net first, then the 3D renderer for NxN.
 - The scramble is saved with every solve.
 
-### 5.3 Retry scramble
-- A **Retry** button and hotkey make the next attempt use the same scramble.
+### 5.3 Practice and comp modes (decided 2026-12-03)
+- **Mode is a tag on each solve** (`solve.mode`). A toggle on the timer screen switches between Practice and Comp at any time, inside the same session. Imported solves are Practice.
+- **Stats are split by mode:** the stats and charts screens show Practice or Comp (a mode selector), never the two mixed.
+- **Practice mode:** everything is allowed: retries, deleting, inspection per the user's setting.
+- **Comp mode** rules:
+  - **No retries.** The Retry button and hotkey are hidden.
+  - **No deleting** comp solves. +2 / DNF can still be set, as in a real comp.
+  - **Inspection always on** (15 s, auto +2 over 15 s, DNF over 17 s), ignoring the practice setting.
+  - **Rounds of 5:** comp solves are grouped into WCA-style ao5 rounds (`comp_round`). The screen shows "Solve 3/5" and the round's ao5 when it completes. A round left unfinished (switch to practice, close the app) stays open and resumes when you come back to comp mode; it can also be abandoned explicitly, which keeps the solves but gives the round no result.
+  - **Distraction-free timer:** optional setting for comp mode (hide the running time), default off.
+- **Comp stats:** round history (each round's ao5 and its 5 times with best/worst bracketed), best round, mean of the last N rounds, plus the usual single / mean / sub-X over comp solves.
+
+### 5.4 Retry scramble (practice only)
+- A **Retry** button and hotkey after a solve make the next attempt use the same scramble.
+- **"Retry this scramble"** is also available on any old practice solve in the solves list.
 - The retry is saved with `retry_of` pointing at the original solve.
-- Setting **"Exclude retry times from stats"**, default **on** *(confirm the direction)*.
+- Setting **"Include retries in stats"**, default **off** (retries are saved but excluded from stats).
 - In the solve list, retries show with a ↻ marker.
 
-### 5.4 Sessions and solve management
+### 5.5 Sessions and solve management
 - Create, rename, reorder and delete sessions. Each session has an event.
 - Edit a solve's penalty, comment and cube after the fact.
 - Delete with undo (soft delete); "delete last solve" hotkey.
 - Gear: tag solves with the cube used, with a default cube per session.
 
-### 5.5 Statistics (`core/stats`)
+### 5.6 Statistics (`core/stats`)
 - Single, mo3, ao5, ao12, ao50, ao100, ao1000 (current and best).
 - WCA trimming: drop ceil(5%) per side; more DNFs than the trim count makes the average a DNF. mo3 is DNF if any solve is DNF.
 - Rolling averages use a sorted sliding window (binary-search insert/remove).
 - Summary: count, DNFs, +2s, best/worst single, mean, sample std dev, total time.
 - Sub-X %: share of solves under a threshold (user-defined thresholds).
 - PB progression for single and each average.
-- Filters: date range, session, event, cube, time of day, retries included or excluded.
+- Filters: mode (practice / comp, always one), date range, session, event, cube, time of day, retries included or excluded.
 - Cube comparison: the same stats for each cube side by side.
 - Goals: target metric and deadline, with a progress bar and a projection from the trend.
 
-### 5.6 Charts (Canvas)
+### 5.7 Charts (Canvas)
 Style rules from the design notes:
 - Series colors: blue `#257de0` / `#338ced` and orange `#f47230` / `#e76624` (light / dark).
 - 2px lines; bars at most 24px wide with a 4px rounded top and 2px gaps.
@@ -166,12 +180,12 @@ Style rules from the design notes:
 | Per-phase | Stacked bars or lines of cross/F2L/OLL/PLL time over time |
 | Session/cube compare | Small multiples, never overlaid on a dual axis |
 
-### 5.7 Import and export
+### 5.8 Import and export
 - **Import:** csTimer JSON and CSV, then Twisty Timer and generic CSV. Flow: choose file → preview the sessions found → choose which to import → map to existing or new sessions. Dedupe on `import_key` (date + time + scramble).
 - **Export:** CubeStats JSON (lossless, including splits and moves) and CSV. Possibly a csTimer-compatible export later.
 - Export doubles as backup, with an optional automatic backup on exit.
 
-### 5.8 Splits
+### 5.9 Splits
 Every source writes the same `split` rows, so per-phase stats work no matter how splits were captured.
 
 1. **Manual:** tap a key at each phase change (the number of phases is configurable).
@@ -190,7 +204,7 @@ keyword recognised ─▶ search back in buffer for the VAD speech onset ─▶ 
 - Everything runs on-device; no network.
 - **Stretch:** passive splits from gaps in turning sound, plus an estimate of turn count and TPS from turn onsets.
 
-### 5.9 Smart cubes
+### 5.10 Smart cubes
 **Layers:** transport (desktop) → protocol decoder (core) → cube state + analysis (core).
 
 - **Transport:** the `SmartCubeTransport` interface. The Windows implementation spawns `ble-helper.exe`, which handles scan, connect and subscribe and streams `{"type":"notify","data":"<base64>"}` JSON lines over stdio.
@@ -203,7 +217,7 @@ keyword recognised ─▶ search back in buffer for the VAD speech onset ─▶ 
 - Auto-start the timer on the first move, and stop it when the cube reaches the solved state.
 - Connection UI: scan list, battery level, "mark cube as solved" reset.
 
-### 5.10 3D renderer and playback
+### 5.11 3D renderer and playback
 - **Renderer:** NxN cube on Canvas. Stickers are quads; project with a rotation matrix or quaternion, sort by depth (painter's algorithm), and add simple shading per face. Layer-turn animation rotates that slice's stickers with easing. Drag to rotate the camera.
 - **Used for:** 3D scramble preview, smart cube live view, playback, and later a virtual cube.
 - **Playback:**
@@ -212,8 +226,8 @@ keyword recognised ─▶ search back in buffer for the VAD speech onset ─▶ 
   - Optionally use the cube's gyro data to follow how the solver actually held it.
   - Pasted reconstructions (alg text) can also be animated.
 
-### 5.11 Settings
-Arm delay, inspection on/off, cue sounds, timer precision, distraction-free mode, retry exclusion, theme, keyboard shortcuts, split keywords, audio device, default cube.
+### 5.12 Settings
+Arm delay, inspection on/off (practice; comp always on), cue sounds, timer precision, distraction-free mode (separately for practice and comp), include retries in stats (default off), theme, keyboard shortcuts, split keywords, audio device, default cube.
 
 ---
 
@@ -235,7 +249,8 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 - [x] Port all parsers (csTimer JSON/CSV, Twisty, generic CSV).
 - [x] Port the 16 tests; add a perf test (rolling ao1000 over 50k solves in under 1 s).
 - [x] `TimerStateMachine` with fake-clock tests.
-- [ ] **Spike A, BLE:** C# helper connects to Patrick's cube and prints raw notifications in the Kotlin app.
+- [x] Smart cube skeleton in `core`: `cube/Move` (notation), `smartcube/` transport and protocol interfaces, `SmartCubeConnection`, `MoveStream` encoding (v1), tests with a fake transport.
+- [ ] **Spike A, BLE:** deferred until Patrick buys a smart cube (none owned as of 2026-12-03). C# helper connects and prints raw notifications in the Kotlin app.
 - [ ] **Spike B, audio:** capture mic, run Vosk with a 4-word grammar, print keyword and time.
 - [x] Delete the TS prototype (approved 2026-12-03).
 
@@ -245,6 +260,7 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 - [ ] Timer screen with hold-to-arm, inspection with cues, distraction-free mode.
 - [ ] TNoodle 3x3 scrambles with 2D preview.
 - [ ] Penalties, comments, delete/undo, retry scramble.
+- [ ] Practice / comp mode toggle; comp rules (forced inspection, no retry, no delete); ao5 rounds.
 - [ ] Sessions CRUD; settings screen.
 
 ### Phase 3: Stats and progress chart (MVP 4) ⭐
@@ -355,9 +371,9 @@ CubeStats/
 2. ~~Storage library~~: **SQLDelight** (decided).
 - **Package:** `io.github.pdesous4.cubestats` (decided).
 - **Git:** local only for now; Patrick creates the GitHub repo and pushes later.
-3. **Smart cube model** Patrick owns (decides the first protocol and Spike A).
-4. **Retry setting direction:** "exclude retries from stats" defaulting to on. Correct?
-5. **Retry scope:** only the scramble just used, or also "retry this scramble" on old solves?
+3. **Smart cube model:** none owned yet (2026-12-03). The model he buys decides the first protocol and Spike A.
+4. ~~Retry setting direction~~: retries excluded from stats by default (decided 2026-12-03).
+5. ~~Retry scope~~: last scramble and any old practice solve; never in comp mode (decided 2026-12-03).
 6. **Split phases:** fixed CFOP (cross/F2L/OLL/PLL), or user-defined phases (Roux, ZZ)?
 7. **Vosk model:** bundled vs downloaded on first use.
 8. ~~CLAUDE.md~~: updated to the local-first plan. `CLAUDE.local.md` is private; Patrick updates it.

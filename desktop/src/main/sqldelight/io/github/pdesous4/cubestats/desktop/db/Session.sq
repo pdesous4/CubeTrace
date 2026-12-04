@@ -1,0 +1,39 @@
+-- All times are UTC epoch ms. Deletes are soft (deleted_at) everywhere.
+
+CREATE TABLE session (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    event TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+selectAll:
+SELECT id, name, event, sort_order FROM session
+WHERE deleted_at IS NULL
+ORDER BY sort_order, created_at;
+
+selectById:
+SELECT id, name, event, sort_order FROM session
+WHERE id = ? AND deleted_at IS NULL;
+
+nextSortOrder:
+SELECT COALESCE(MAX(sort_order), -1) + 1 FROM session WHERE deleted_at IS NULL;
+
+insert:
+INSERT INTO session (id, name, event, sort_order, created_at, updated_at)
+VALUES (:id, :name, :event, :sortOrder, :now, :now);
+
+rename:
+UPDATE session SET name = :name, updated_at = :now WHERE id = :id;
+
+setSortOrder:
+UPDATE session SET sort_order = :sortOrder, updated_at = :now WHERE id = :id;
+
+softDelete:
+UPDATE session SET deleted_at = :now, updated_at = :now WHERE id = :id;
+
+restore:
+UPDATE session SET deleted_at = NULL, updated_at = :now WHERE id = :id;

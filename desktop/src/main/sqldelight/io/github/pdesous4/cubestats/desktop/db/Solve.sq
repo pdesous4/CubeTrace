@@ -1,0 +1,62 @@
+-- One solve. time_ms is the raw time WITHOUT the penalty.
+-- penalty: OK / PLUS2 / DNF. mode: PRACTICE / COMP. source: TIMER / IMPORT / SMART_CUBE.
+
+CREATE TABLE solve (
+    id TEXT NOT NULL PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    time_ms INTEGER NOT NULL,
+    penalty TEXT NOT NULL,
+    scramble TEXT NOT NULL DEFAULT '',
+    event TEXT,
+    mode TEXT NOT NULL,
+    round_id TEXT REFERENCES comp_round(id),
+    cube_id TEXT REFERENCES cube(id),
+    comment TEXT NOT NULL DEFAULT '',
+    solved_at INTEGER,
+    retry_of TEXT REFERENCES solve(id),
+    source TEXT NOT NULL,
+    -- Set by importers to skip duplicates when the same file is imported twice.
+    import_key TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+CREATE INDEX solve_session ON solve(session_id, solved_at);
+CREATE INDEX solve_round ON solve(round_id) WHERE round_id IS NOT NULL;
+CREATE UNIQUE INDEX solve_import_key ON solve(session_id, import_key) WHERE import_key IS NOT NULL;
+
+-- Undated imported solves sort first; insertion order breaks ties.
+selectBySession:
+SELECT * FROM solve
+WHERE session_id = ? AND deleted_at IS NULL
+ORDER BY solved_at, rowid;
+
+selectById:
+SELECT * FROM solve WHERE id = ? AND deleted_at IS NULL;
+
+selectIdsByRound:
+SELECT id FROM solve
+WHERE round_id = ? AND deleted_at IS NULL
+ORDER BY solved_at, rowid;
+
+insert:
+INSERT INTO solve (
+    id, session_id, time_ms, penalty, scramble, event, mode, round_id, cube_id,
+    comment, solved_at, retry_of, source, import_key, created_at, updated_at
+) VALUES (
+    :id, :sessionId, :timeMs, :penalty, :scramble, :event, :mode, :roundId, :cubeId,
+    :comment, :solvedAt, :retryOf, :source, :importKey, :now, :now
+);
+
+setPenalty:
+UPDATE solve SET penalty = :penalty, updated_at = :now WHERE id = :id;
+
+setComment:
+UPDATE solve SET comment = :comment, updated_at = :now WHERE id = :id;
+
+softDelete:
+UPDATE solve SET deleted_at = :now, updated_at = :now WHERE id = :id;
+
+restore:
+UPDATE solve SET deleted_at = NULL, updated_at = :now WHERE id = :id;

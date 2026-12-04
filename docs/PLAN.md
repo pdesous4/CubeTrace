@@ -85,12 +85,12 @@ native/ble-helper/   C# console app (Windows Bluetooth API) ⇄ JSON lines over 
 |---|---|
 | `session` | `id` UUID, `name`, `event` (333, 222, …), `sort_order`, timestamps |
 | `solve` | `id` UUID, `session_id`, `time_ms` (raw, **without** penalty), `penalty` (OK / PLUS2 / DNF), `scramble`, `event`, `mode` (PRACTICE / COMP), `round_id?` (comp only), `cube_id?`, `comment?`, `solved_at` (epoch ms UTC), `retry_of?` (solve id, practice only), `source` (timer / import / smartcube), `import_key?` (dedupe), timestamps |
-| `comp_round` | `id` UUID, `session_id`, `event`, `started_at`, `completed_at?` (set when the 5th solve lands), timestamps. A round's solves are the `solve` rows with its `round_id`, in `solved_at` order |
+| `comp_round` | `id` UUID, `session_id`, `event`, `started_at`, `completed_at?` (set when the 5th solve lands), `abandoned_at?`, timestamps. A round's solves are the `solve` rows with its `round_id`, in `solved_at` order |
 | `split` | `id`, `solve_id`, `phase` (cross / f2l / oll / pll / custom label), `offset_ms`, `source` (manual / audio / smartcube), `edited` bool |
 | `solve_moves` | `solve_id`, `encoding_version`, `data` BLOB (compact move + ms offset stream, optional gyro quaternions) |
 | `cube` | `id` UUID, `name`, `puzzle`, `notes`, `retired` bool, timestamps |
 | `setting` | `key`, `value` (JSON) |
-| `goal` | `id`, `metric` (e.g. ao100), `target_ms`, `deadline?`, `session_id?` / `event?` |
+| `goal` | `id`, `metric` (e.g. ao100), `target_ms`, `deadline?`, `session_id?` / `event?` (not in v1: added later as the first migration) |
 
 Every table except `setting` has `created_at`, `updated_at` and `deleted_at`.
 
@@ -255,13 +255,14 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 - [x] Delete the TS prototype (approved 2026-12-03).
 
 ### Phase 2: Timer, scrambles, sessions (MVP 1–3)
-- [ ] SQLDelight schema v1, migrations, repositories.
-- [ ] App shell: nav (Timer / Solves / Stats / Charts / Settings), light and dark themes.
+- [x] SQLDelight schema v1, migrations setup, repositories (interfaces in `core/repo`, SQL in `desktop/data`), repository tests.
+- [x] App shell: nav (Timer / Solves / Stats / Charts / Settings), light and dark themes, session picker, Practice/Comp toggle.
 - [ ] Timer screen with hold-to-arm, inspection with cues, distraction-free mode.
 - [ ] TNoodle 3x3 scrambles with 2D preview.
 - [ ] Penalties, comments, delete/undo, retry scramble.
 - [ ] Practice / comp mode toggle; comp rules (forced inspection, no retry, no delete); ao5 rounds.
-- [ ] Sessions CRUD; settings screen.
+- [ ] Sessions CRUD (create + select done; rename, reorder, delete UI to do).
+- [x] Settings screen (theme, arm delay, precision, inspection, cues, hide time per mode, include retries).
 
 ### Phase 3: Stats and progress chart (MVP 4) ⭐
 - [ ] Stats tiles, current/best averages table, solves table (sort, filter, edit).

@@ -1,0 +1,90 @@
+package io.github.pdesous4.cubestats.core.repo
+
+import io.github.pdesous4.cubestats.core.model.AppSettings
+import io.github.pdesous4.cubestats.core.model.CompRound
+import io.github.pdesous4.cubestats.core.model.Penalty
+import io.github.pdesous4.cubestats.core.model.Solve
+import kotlinx.coroutines.flow.Flow
+
+/*
+ * Storage interfaces. The desktop app implements them with SQLDelight; a
+ * future server or sync layer can implement them differently. Rules:
+ * - Deletes are soft (deleted_at) so they can be undone and synced.
+ * - Every write bumps updated_at.
+ * - Observed lists never include deleted rows.
+ */
+
+/** A session without its solves. */
+data class SessionInfo(
+    val id: String,
+    val name: String,
+    /** WCA event code, e.g. "333". */
+    val event: String,
+    val sortOrder: Int,
+)
+
+interface SessionRepository {
+    /** Sessions in display order. */
+    fun observeAll(): Flow<List<SessionInfo>>
+
+    suspend fun get(id: String): SessionInfo?
+
+    suspend fun create(name: String, event: String): SessionInfo
+
+    suspend fun rename(id: String, name: String)
+
+    /** Sets the display order to the order of [ids]. */
+    suspend fun reorder(ids: List<String>)
+
+    /** Soft-deletes the session and hides its solves with it. */
+    suspend fun delete(id: String)
+
+    suspend fun restore(id: String)
+}
+
+interface SolveRepository {
+    /** A session's solves with their splits, oldest first. */
+    fun observeSession(sessionId: String): Flow<List<Solve>>
+
+    suspend fun get(id: String): Solve?
+
+    suspend fun add(sessionId: String, solve: Solve)
+
+    /** Adds many solves in one transaction (imports). */
+    suspend fun addAll(sessionId: String, solves: List<Solve>)
+
+    suspend fun setPenalty(id: String, penalty: Penalty)
+
+    suspend fun setComment(id: String, comment: String)
+
+    /** Soft delete. Throws [IllegalStateException] for comp solves (see ModeRules). */
+    suspend fun delete(id: String)
+
+    suspend fun restore(id: String)
+}
+
+interface CompRoundRepository {
+    /** A session's rounds, oldest first. */
+    fun observeSession(sessionId: String): Flow<List<CompRound>>
+
+    /** The session's unfinished round, if any. There is at most one. */
+    suspend fun openRound(sessionId: String): CompRound?
+
+    /** Returns the open round, or starts one. */
+    suspend fun openOrStart(sessionId: String, event: String): CompRound
+
+    /** Ids of the round's solves, oldest first. */
+    suspend fun solveIds(roundId: String): List<String>
+
+    suspend fun complete(roundId: String)
+
+    suspend fun abandon(roundId: String)
+}
+
+interface SettingsRepository {
+    fun observe(): Flow<AppSettings>
+
+    suspend fun get(): AppSettings
+
+    suspend fun update(transform: (AppSettings) -> AppSettings)
+}

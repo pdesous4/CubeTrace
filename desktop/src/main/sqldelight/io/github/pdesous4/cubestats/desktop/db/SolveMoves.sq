@@ -1,0 +1,10 @@
+-- Smart cube move stream for a solve, encoded by core's MoveStream.
+
+CREATE TABLE solve_moves (
+    solve_id TEXT NOT NULL PRIMARY KEY REFERENCES solve(id),
+    encoding_version INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);

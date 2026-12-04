@@ -1,0 +1,128 @@
+package io.github.pdesous4.cubestats.desktop.data
+
+import io.github.pdesous4.cubestats.core.model.CompRoundWithSolves
+import io.github.pdesous4.cubestats.core.model.Penalty
+import io.github.pdesous4.cubestats.core.model.Solve
+import io.github.pdesous4.cubestats.core.model.SolveMode
+import io.github.pdesous4.cubestats.core.model.Split
+import io.github.pdesous4.cubestats.core.model.SplitSource
+import io.github.pdesous4.cubestats.core.model.ThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SqlRepositoriesTest {
+    private var now = 1_000L
+    private val clock: Clock = { now++ }
+    private val db = Databases.inMemory()
+    private val io = Dispatchers.Unconfined
+    private val sessions = SqlSessionRepository(db, clock, io)
+    private val solves = SqlSolveRepository(db, clock, io)
+    private val rounds = SqlCompRoundRepository(db, clock, io)
+    private val settings = SqlSettingsRepository(db, io)
+
+    @Test fun `sessions are created in order, renamed, reordered and soft deleted`() = runBlocking {
+        val a = sessions.create("Main", "333")
+        val b = sessions.create("OH", "333oh")
+        assertEquals(listOf("Main", "OH"), sessions.observeAll().first().map { it.name })
+
+        sessions.rename(a.id, "3x3")
+        sessions.reorder(listOf(b.id, a.id))
+        assertEquals(listOf("OH", "3x3"), sessions.observeAll().first().map { it.name })
+
+        sessions.delete(b.id)
+        assertEquals(listOf("3x3"), sessions.observeAll().first().map { it.name })
+        assertNull(sessions.get(b.id))
+        sessions.restore(b.id)
+        assertEquals(2, sessions.observeAll().first().size)
+    }
+
+    @Test fun `solves round trip with splits, in time order`() = runBlocking {
+        val s = sessions.create("Main", "333")
+        val later = Solve(12_340, solvedAt = 2_000, scramble = "R U", event = "333",
+            splits = listOf(Split("cross", 1_500, SplitSource.MANUAL), Split("f2l", 7_000, SplitSource.AUDIO, edited = true)))
+        val earlier = Solve(9_870, Penalty.PLUS2, solvedAt = 1_000, comment = "nice")
+        solves.add(s.id, later)
+        solves.add(s.id, earlier)
+
+        assertEquals(listOf(earlier, later), solves.observeSession(s.id).first())
+        assertEquals(later, solves.get(later.id))
+    }
+
+    @Test fun `penalty, comment, delete and undo`() = runBlocking {
+        val s = sessions.create("Main", "333")
+        val solve = Solve(10_000, solvedAt = 1)
+        solves.add(s.id, solve)
+
+        solves.setPenalty(solve.id, Penalty.DNF)
+        solves.setComment(solve.id, "pop")
+        assertEquals(solve.copy(penalty = Penalty.DNF, comment = "pop"), solves.get(solve.id))
+
+        solves.delete(solve.id)
+        assertTrue(solves.observeSession(s.id).first().isEmpty())
+        solves.restore(solve.id)
+        assertEquals(1, solves.observeSession(s.id).first().size)
+    }
+
+    @Test fun `comp solves can't be deleted`() = runBlocking {
+        val s = sessions.create("Main", "333")
+        val round = rounds.openOrStart(s.id, "333")
+        val solve = Solve(10_000, mode = SolveMode.COMP, roundId = round.id)
+        solves.add(s.id, solve)
+        assertFailsWith<IllegalStateException> { solves.delete(solve.id) }
+        assertEquals(1, solves.observeSession(s.id).first().size)
+    }
+
+    @Test fun `comp round lifecycle`() = runBlocking {
+        val s = sessions.create("Main", "333")
+        val round = rounds.openOrStart(s.id, "333")
+        assertEquals(round, rounds.openOrStart(s.id, "333"), "an open round is reused")
+
+        val times = listOf(10_000L, 11_000, 9_000, 12_000, 10_500)
+        times.forEachIndexed { i, t -> solves.add(s.id, Solve(t, solvedAt = 100L + i, mode = SolveMode.COMP, roundId = round.id)) }
+        assertEquals(5, rounds.solveIds(round.id).size)
+        rounds.complete(round.id)
+        assertNull(rounds.openRound(s.id))
+
+        val completed = rounds.observeSession(s.id).first().single()
+        val withSolves = CompRoundWithSolves(completed, solves.observeSession(s.id).first())
+        assertEquals(10_500.0, withSolves.result) // drop 9.00 and 12.00
+
+        val next = rounds.openOrStart(s.id, "333")
+        assertNotEquals(round.id, next.id)
+        rounds.abandon(next.id)
+        assertNull(rounds.openRound(s.id))
+    }
+
+    @Test fun `settings default, update and survive bad json`() = runBlocking {
+        assertEquals(ThemeMode.SYSTEM, settings.get().theme)
+        settings.update { it.copy(theme = ThemeMode.DARK, armDelayMs = 450) }
+        assertEquals(ThemeMode.DARK, settings.observe().first().theme)
+        assertEquals(450, settings.get().armDelayMs)
+
+        db.settingQueries.upsert("app", "{not json")
+        assertEquals(ThemeMode.SYSTEM, settings.get().theme)
+    }
+
+    @Test fun `foreign keys are enforced`() {
+        assertFailsWith<Exception> {
+            runBlocking { solves.add("no-such-session", Solve(1_000)) }
+        }
+    }
+
+    @Test fun `bulk insert is fast enough for big imports`() = runBlocking {
+        val s = sessions.create("Import", "333")
+        val start = System.nanoTime()
+        solves.addAll(s.id, List(20_000) { Solve(10_000L + it, solvedAt = it.toLong()) })
+        val loaded = solves.observeSession(s.id).first()
+        val ms = (System.nanoTime() - start) / 1_000_000
+        assertEquals(20_000, loaded.size)
+        assertTrue(ms < 5_000, "20k insert + load took $ms ms")
+    }
+}

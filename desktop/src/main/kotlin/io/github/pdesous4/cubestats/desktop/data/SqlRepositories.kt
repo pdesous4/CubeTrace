@@ -1,0 +1,211 @@
+package io.github.pdesous4.cubestats.desktop.data
+
+import app.cash.sqldelight.coroutines.asFlow
+import app.cash.sqldelight.coroutines.mapToList
+import io.github.pdesous4.cubestats.core.model.AppSettings
+import io.github.pdesous4.cubestats.core.model.CompRound
+import io.github.pdesous4.cubestats.core.model.ModeRules
+import io.github.pdesous4.cubestats.core.model.Penalty
+import io.github.pdesous4.cubestats.core.model.Solve
+import io.github.pdesous4.cubestats.core.model.SolveMode
+import io.github.pdesous4.cubestats.core.model.SolveSource
+import io.github.pdesous4.cubestats.core.model.Split
+import io.github.pdesous4.cubestats.core.model.SplitSource
+import io.github.pdesous4.cubestats.core.model.newId
+import io.github.pdesous4.cubestats.core.repo.CompRoundRepository
+import io.github.pdesous4.cubestats.core.repo.SessionInfo
+import io.github.pdesous4.cubestats.core.repo.SessionRepository
+import io.github.pdesous4.cubestats.core.repo.SettingsRepository
+import io.github.pdesous4.cubestats.core.repo.SolveRepository
+import io.github.pdesous4.cubestats.desktop.db.Comp_round
+import io.github.pdesous4.cubestats.desktop.db.CubeStatsDatabase
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import io.github.pdesous4.cubestats.desktop.db.Solve as SolveRow
+import io.github.pdesous4.cubestats.desktop.db.Split as SplitRow
+
+/** Wall clock in UTC epoch ms; injectable for tests. */
+typealias Clock = () -> Long
+
+class SqlSessionRepository(
+    private val db: CubeStatsDatabase,
+    private val clock: Clock = System::currentTimeMillis,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : SessionRepository {
+    private val q = db.sessionQueries
+
+    override fun observeAll(): Flow<List<SessionInfo>> =
+        q.selectAll { id, name, event, sortOrder -> SessionInfo(id, name, event, sortOrder.toInt()) }
+            .asFlow().mapToList(io)
+
+    override suspend fun get(id: String): SessionInfo? = withContext(io) {
+        q.selectById(id) { i, name, event, sortOrder -> SessionInfo(i, name, event, sortOrder.toInt()) }.executeAsOneOrNull()
+    }
+
+    override suspend fun create(name: String, event: String): SessionInfo = withContext(io) {
+        db.transactionWithResult {
+            val order = q.nextSortOrder().executeAsOne()
+            val session = SessionInfo(newId(), name, event, order.toInt())
+            q.insert(session.id, name, event, order, clock())
+            session
+        }
+    }
+
+    override suspend fun rename(id: String, name: String) = io.exec { q.rename(name, clock(), id) }
+
+    override suspend fun reorder(ids: List<String>) = withContext(io) {
+        val now = clock()
+        db.transaction { ids.forEachIndexed { i, id -> q.setSortOrder(i.toLong(), now, id) } }
+    }
+
+    override suspend fun delete(id: String) = io.exec { q.softDelete(clock(), id) }
+
+    override suspend fun restore(id: String) = io.exec { q.restore(clock(), id) }
+}
+
+class SqlSolveRepository(
+    private val db: CubeStatsDatabase,
+    private val clock: Clock = System::currentTimeMillis,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : SolveRepository {
+    private val solves = db.solveQueries
+    private val splits = db.splitQueries
+
+    override fun observeSession(sessionId: String): Flow<List<Solve>> =
+        combine(
+            solves.selectBySession(sessionId).asFlow().mapToList(io),
+            splits.selectBySession(sessionId).asFlow().mapToList(io),
+        ) { rows, splitRows ->
+            val bySolve = splitRows.groupBy({ it.solve_id }, { it.toModel() })
+            rows.map { it.toModel(bySolve[it.id].orEmpty()) }
+        }
+
+    override suspend fun get(id: String): Solve? = withContext(io) {
+        solves.selectById(id).executeAsOneOrNull()?.let { row ->
+            row.toModel(splits.selectBySolve(id).executeAsList().map { it.toModel() })
+        }
+    }
+
+    override suspend fun add(sessionId: String, solve: Solve) = withContext(io) {
+        db.transaction { insert(sessionId, solve, clock()) }
+    }
+
+    override suspend fun addAll(sessionId: String, solves: List<Solve>) = withContext(io) {
+        val now = clock()
+        db.transaction { solves.forEach { insert(sessionId, it, now) } }
+    }
+
+    private fun insert(sessionId: String, s: Solve, now: Long) {
+        solves.insert(
+            id = s.id, sessionId = sessionId, timeMs = s.timeMs, penalty = s.penalty.name,
+            scramble = s.scramble, event = s.event, mode = s.mode.name, roundId = s.roundId,
+            cubeId = s.cubeId, comment = s.comment, solvedAt = s.solvedAt, retryOf = s.retryOf,
+            source = s.source.name, importKey = null, now = now,
+        )
+        for (split in s.splits) {
+            splits.insert(newId(), s.id, split.phase, split.offsetMs, split.source.name, if (split.edited) 1 else 0, now)
+        }
+    }
+
+    override suspend fun setPenalty(id: String, penalty: Penalty) = io.exec { solves.setPenalty(penalty.name, clock(), id) }
+
+    override suspend fun setComment(id: String, comment: String) = io.exec { solves.setComment(comment, clock(), id) }
+
+    override suspend fun delete(id: String) = withContext(io) {
+        db.transaction {
+            val row = solves.selectById(id).executeAsOneOrNull() ?: return@transaction
+            check(ModeRules.canDelete(row.toModel(emptyList()))) { "Comp solves can't be deleted" }
+            solves.softDelete(clock(), id)
+        }
+    }
+
+    override suspend fun restore(id: String) = io.exec { solves.restore(clock(), id) }
+}
+
+class SqlCompRoundRepository(
+    private val db: CubeStatsDatabase,
+    private val clock: Clock = System::currentTimeMillis,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : CompRoundRepository {
+    private val q = db.compRoundQueries
+
+    override fun observeSession(sessionId: String): Flow<List<CompRound>> =
+        q.selectBySession(sessionId).asFlow().mapToList(io).map { rows -> rows.map { it.toModel() } }
+
+    override suspend fun openRound(sessionId: String): CompRound? = withContext(io) {
+        q.selectOpen(sessionId).executeAsOneOrNull()?.toModel()
+    }
+
+    override suspend fun openOrStart(sessionId: String, event: String): CompRound = withContext(io) {
+        db.transactionWithResult {
+            q.selectOpen(sessionId).executeAsOneOrNull()?.toModel() ?: run {
+                val id = newId()
+                q.insert(id, sessionId, event, clock())
+                q.selectBySession(sessionId).executeAsList().first { it.id == id }.toModel()
+            }
+        }
+    }
+
+    override suspend fun solveIds(roundId: String): List<String> = withContext(io) {
+        db.solveQueries.selectIdsByRound(roundId).executeAsList()
+    }
+
+    override suspend fun complete(roundId: String) = io.exec { q.complete(clock(), roundId) }
+
+    override suspend fun abandon(roundId: String) = io.exec { q.abandon(clock(), roundId) }
+}
+
+class SqlSettingsRepository(
+    private val db: CubeStatsDatabase,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : SettingsRepository {
+    private val q = db.settingQueries
+    private val writeLock = Mutex()
+
+    override fun observe(): Flow<AppSettings> =
+        q.selectValue(KEY).asFlow().map { withContext(io) { AppSettings.fromJson(it.executeAsOneOrNull()) } }
+            .distinctUntilChanged()
+
+    override suspend fun get(): AppSettings = withContext(io) { AppSettings.fromJson(q.selectValue(KEY).executeAsOneOrNull()) }
+
+    override suspend fun update(transform: (AppSettings) -> AppSettings) = writeLock.withLock {
+        val next = transform(get())
+        io.exec { q.upsert(KEY, next.toJson()) }
+    }
+
+    private companion object {
+        const val KEY = "app"
+    }
+}
+
+private fun SolveRow.toModel(splits: List<Split>) = Solve(
+    timeMs = time_ms,
+    penalty = Penalty.valueOf(penalty),
+    solvedAt = solved_at,
+    scramble = scramble,
+    comment = comment,
+    id = id,
+    event = event,
+    cubeId = cube_id,
+    retryOf = retry_of,
+    splits = splits,
+    source = SolveSource.valueOf(source),
+    mode = SolveMode.valueOf(mode),
+    roundId = round_id,
+)
+
+private fun SplitRow.toModel() = Split(phase, offset_ms, SplitSource.valueOf(source), edited != 0L)
+
+private fun Comp_round.toModel() = CompRound(id, session_id, event, started_at, completed_at, abandoned_at)
+
+/** Runs a write on [this] dispatcher and discards SQLDelight's row count. */
+private suspend inline fun CoroutineDispatcher.exec(crossinline block: () -> Any?) {
+    withContext(this) { block() }
+}

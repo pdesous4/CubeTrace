@@ -8,6 +8,9 @@ enum class Penalty { OK, PLUS2, DNF }
 /** Where a solve came from. */
 enum class SolveSource { TIMER, IMPORT, SMART_CUBE }
 
+/** Practice allows retries and deleting; comp follows WCA-style rules. See [ModeRules]. */
+enum class SolveMode { PRACTICE, COMP }
+
 /** How a split was captured. */
 enum class SplitSource { MANUAL, AUDIO, SMART_CUBE }
 
@@ -39,7 +42,15 @@ data class Solve(
     val retryOf: String? = null,
     val splits: List<Split> = emptyList(),
     val source: SolveSource = SolveSource.TIMER,
+    val mode: SolveMode = SolveMode.PRACTICE,
+    /** The comp round this solve belongs to. Only set in comp mode. */
+    val roundId: String? = null,
 ) {
+    init {
+        require(mode == SolveMode.COMP || roundId == null) { "Only comp solves belong to a round" }
+        require(mode == SolveMode.PRACTICE || retryOf == null) { "Comp solves can't be retries" }
+    }
+
     val isDnf: Boolean get() = penalty == Penalty.DNF
     val isRetry: Boolean get() = retryOf != null
 

@@ -1,0 +1,36 @@
+-- A WCA-style round of 5 comp solves. Open until completed or abandoned.
+
+CREATE TABLE comp_round (
+    id TEXT NOT NULL PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    event TEXT,
+    started_at INTEGER NOT NULL,
+    completed_at INTEGER,
+    abandoned_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+CREATE INDEX comp_round_session ON comp_round(session_id, started_at);
+
+selectBySession:
+SELECT * FROM comp_round
+WHERE session_id = ? AND deleted_at IS NULL
+ORDER BY started_at;
+
+selectOpen:
+SELECT * FROM comp_round
+WHERE session_id = ? AND completed_at IS NULL AND abandoned_at IS NULL AND deleted_at IS NULL
+ORDER BY started_at DESC
+LIMIT 1;
+
+insert:
+INSERT INTO comp_round (id, session_id, event, started_at, created_at, updated_at)
+VALUES (:id, :sessionId, :event, :now, :now, :now);
+
+complete:
+UPDATE comp_round SET completed_at = :now, updated_at = :now WHERE id = :id;
+
+abandon:
+UPDATE comp_round SET abandoned_at = :now, updated_at = :now WHERE id = :id;

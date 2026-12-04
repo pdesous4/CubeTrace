@@ -1,0 +1,30 @@
+-- Phase boundaries inside a solve. source: MANUAL / AUDIO / SMART_CUBE.
+
+CREATE TABLE split (
+    id TEXT NOT NULL PRIMARY KEY,
+    solve_id TEXT NOT NULL REFERENCES solve(id),
+    phase TEXT NOT NULL,
+    offset_ms INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    edited INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+CREATE INDEX split_solve ON split(solve_id, offset_ms);
+
+selectBySession:
+SELECT split.* FROM split
+JOIN solve ON solve.id = split.solve_id
+WHERE solve.session_id = ? AND split.deleted_at IS NULL
+ORDER BY split.solve_id, split.offset_ms;
+
+selectBySolve:
+SELECT * FROM split
+WHERE solve_id = ? AND deleted_at IS NULL
+ORDER BY offset_ms;
+
+insert:
+INSERT INTO split (id, solve_id, phase, offset_ms, source, edited, created_at, updated_at)
+VALUES (:id, :solveId, :phase, :offsetMs, :source, :edited, :now, :now);

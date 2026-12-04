@@ -1,16 +1,19 @@
 package io.github.pdesous4.cubestats.core.stats
 
 import io.github.pdesous4.cubestats.core.model.Solve
+import io.github.pdesous4.cubestats.core.model.SolveMode
 import java.time.Instant
 import java.time.ZoneId
 
 /**
  * Which solves to include in stats. Null fields mean "no restriction".
  *
- * Retries are excluded by default, matching the planned "Exclude retry times
- * from stats" setting (default on, still to be confirmed).
+ * Stats always show one mode at a time, so [mode] defaults to practice.
+ * Retries are excluded by default ("Include retries in stats" is off).
  */
 data class SolveFilter(
+    /** Practice or comp. Null (both) is only for internal use, e.g. exports. */
+    val mode: SolveMode? = SolveMode.PRACTICE,
     /** Inclusive lower bound, UTC epoch ms. */
     val fromMs: Long? = null,
     /** Exclusive upper bound, UTC epoch ms. */
@@ -23,6 +26,7 @@ data class SolveFilter(
     val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     fun matches(s: Solve): Boolean {
+        if (mode != null && s.mode != mode) return false
         if (!includeRetries && s.isRetry) return false
         if (event != null && s.event != event) return false
         if (cubeId != null && s.cubeId != cubeId) return false

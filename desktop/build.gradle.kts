@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.compose)
+    alias(libs.plugins.sqldelight)
 }
 
 kotlin {
@@ -16,6 +17,26 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.kotlinx.coroutines.swing)
+    implementation(libs.sqldelight.sqlite.driver)
+    implementation(libs.sqldelight.coroutines)
+    testImplementation(kotlin("test"))
+}
+
+sqldelight {
+    databases {
+        create("CubeStatsDatabase") {
+            packageName.set("io.github.pdesous4.cubestats.desktop.db")
+            dialect(libs.sqldelight.sqlite.dialect)
+            // Schema v1 is the .sq files. Each later change is a numbered
+            // migration next to them: 1.sqm upgrades v1 to v2, and so on.
+        }
+    }
+}
+
+tasks.test {
+    useJUnitPlatform()
+    // sqlite-jdbc loads a native library.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
 compose.desktop {

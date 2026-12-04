@@ -1,6 +1,6 @@
 # CubeStats
 
-Open-source (MIT) local-first desktop app for Rubik's cube solvers: a timer, csTimer/Twisty imports, and detailed stats and charts. The full plan and roadmap are in `docs/PLAN.md`.
+Open-source (GPL-3.0) local-first desktop app for Rubik's cube solvers: a timer, csTimer/Twisty imports, and detailed stats and charts. The full plan and roadmap are in `docs/PLAN.md`.
 
 ## Stack
 - Kotlin 2.5, Compose Multiplatform 1.13 (Desktop), Gradle 9.9 wrapper with a version catalog (`gradle/libs.versions.toml`).

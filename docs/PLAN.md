@@ -10,7 +10,7 @@
 - A **local-first desktop app** for timing Rubik's cube solves and analysing them in depth: stats, charts, splits and 3D playback.
 - **Personal tool first.** Patrick is the main user, and it may be shared with the Western Rubik's cube club.
 - **Resume value.** It's a real Kotlin/JVM project with interesting engineering: an on-device audio pipeline, BLE protocol decoding, a hand-written 3D renderer and charts.
-- **Open source (MIT).**
+- **Open source (GPL-3.0).** Switched from MIT on 2026-12-03 so the app can use TNoodle (official WCA scrambler) and learn from csTimer, both GPL-3.0.
 
 ### Non-goals (for now)
 - No server, accounts, sync, multiplayer or community features. They're tracked in [§11](#11-later--backlog) and kept possible by the [server-ready rules](#43-server-ready-rules).
@@ -208,7 +208,7 @@ keyword recognised ─▶ search back in buffer for the VAD speech onset ─▶ 
 **Layers:** transport (desktop) → protocol decoder (core) → cube state + analysis (core).
 
 - **Transport:** the `SmartCubeTransport` interface. The Windows implementation spawns `ble-helper.exe`, which handles scan, connect and subscribe and streams `{"type":"notify","data":"<base64>"}` JSON lines over stdio.
-- **Protocols:** start with the cube Patrick owns *(open)*. GAN cubes use AES encryption with a per-device key. Implement from public protocol documentation or MIT-licensed sources (for example `gan-web-bluetooth`; check its license). **Don't copy csTimer code (GPL).**
+- **Protocols:** start with the cube Patrick owns *(open)*. GAN cubes use AES encryption with a per-device key. Since the project is GPL-3.0, csTimer (GPL-3.0) and other GPL-compatible sources such as `gan-web-bluetooth` can be used; credit them in the file header.
 - **Analysis:**
   - Cube state from the scramble plus moves, and detection of cube rotation/orientation.
   - CFOP phases (cross colour configurable or auto): cross done → F2L pairs 1–4 → OLL (last layer oriented) → PLL (solved).
@@ -239,7 +239,7 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 - [x] Install Temurin JDK 25 and point IntelliJ at it.
 - [x] `git init` and create `main`; merge `.gitignore` (Gradle, IntelliJ, `CLAUDE.local.md`).
 - [x] Gradle wrapper, `settings.gradle.kts` (`core`, `desktop`), `libs.versions.toml`.
-- [x] MIT `LICENSE`, `README.md`, `docs/PLAN.md`.
+- [x] `LICENSE` (MIT at first, GPL-3.0 since 2026-12-03), `README.md`, `docs/PLAN.md`.
 - [x] GitHub Actions: `./gradlew build` on `windows-latest`.
 - [x] An empty Compose window opens; `core` has one passing test.
 

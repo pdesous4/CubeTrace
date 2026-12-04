@@ -4,8 +4,8 @@ package io.github.pdesous4.cubestats.core.smartcube
  * Turns one brand's raw notifications into [SmartCubeEvent]s.
  *
  * Decoders must be pure (bytes in, events out) so they can be tested against
- * recorded packet logs. Implement from public protocol docs or permissively
- * licensed sources only. csTimer is GPL: do not copy its code.
+ * recorded packet logs. Sources may be public protocol docs or GPL-compatible
+ * code such as csTimer (credit the source in the file header).
  */
 interface SmartCubeProtocol {
     /** Human-readable name, e.g. "GAN Gen 3". */

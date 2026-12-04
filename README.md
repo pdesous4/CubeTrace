@@ -37,4 +37,4 @@ Requires JDK 25 (Temurin recommended). The Gradle wrapper downloads everything e
 
 ## License
 
-[MIT](LICENSE)
+[GPL-3.0](LICENSE). CubeStats uses [TNoodle](https://github.com/thewca/tnoodle-lib) (GPL-3.0) for WCA scrambles.

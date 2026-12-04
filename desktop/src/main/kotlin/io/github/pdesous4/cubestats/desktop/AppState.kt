@@ -1,6 +1,13 @@
 package io.github.pdesous4.cubestats.desktop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.KeyEvent
 import io.github.pdesous4.cubestats.core.model.AppSettings
+import io.github.pdesous4.cubestats.core.scramble.TNoodleScrambler
+import io.github.pdesous4.cubestats.desktop.timer.ScrambleQueue
+import io.github.pdesous4.cubestats.desktop.timer.TimerController
 import io.github.pdesous4.cubestats.core.model.SolveMode
 import io.github.pdesous4.cubestats.core.repo.SessionInfo
 import kotlinx.coroutines.CoroutineScope
@@ -28,8 +35,23 @@ val EVENTS = listOf(
 
 fun eventName(code: String): String = EVENTS.firstOrNull { it.first == code }?.second ?: code
 
-/** App-wide UI state: settings, sessions, and the current session and mode. */
-class AppState(private val container: AppContainer, private val scope: CoroutineScope) {
+/** "OH practice · 3x3 One-Handed", or just "3x3" when the name is the event name. */
+fun sessionLabel(s: io.github.pdesous4.cubestats.core.repo.SessionInfo): String =
+    if (s.name == eventName(s.event)) s.name else "${s.name} · ${eventName(s.event)}"
+
+/** App-wide UI state: settings, sessions, the current session and mode, and the timer. */
+class AppState(val container: AppContainer, private val scope: CoroutineScope) {
+    var screen by mutableStateOf(Screen.TIMER)
+
+    val timer = TimerController(container, ScrambleQueue(TNoodleScrambler(), scope), scope)
+
+    /** Window-level key handler: timer keys work only on the timer screen. */
+    fun onKey(event: KeyEvent): Boolean = screen == Screen.TIMER && timer.onKey(event)
+
+    fun abandonRound(roundId: String) {
+        scope.launch { container.rounds.abandon(roundId) }
+    }
+
     val settings: StateFlow<AppSettings> =
         container.settings.observe().stateIn(scope, SharingStarted.Eagerly, AppSettings())
 
@@ -60,6 +82,27 @@ class AppState(private val container: AppContainer, private val scope: Coroutine
             val s = container.sessions.create(name.trim().ifEmpty { eventName(event) }, event)
             container.settings.update { it.copy(currentSessionId = s.id) }
         }
+    }
+
+    fun renameSession(id: String, name: String) {
+        if (name.isBlank()) return
+        scope.launch { container.sessions.rename(id, name.trim()) }
+    }
+
+    /** Moves a session up (-1) or down (+1) in the list. */
+    fun moveSession(id: String, delta: Int) {
+        val ids = sessions.value.map { it.id }.toMutableList()
+        val from = ids.indexOf(id)
+        val to = from + delta
+        if (from < 0 || to !in ids.indices) return
+        ids.add(to, ids.removeAt(from))
+        scope.launch { container.sessions.reorder(ids) }
+    }
+
+    /** Soft-deletes a session (its solves stay in the database). The last session can't be deleted. */
+    fun deleteSession(id: String) {
+        if (sessions.value.size <= 1) return
+        scope.launch { container.sessions.delete(id) }
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {

@@ -1,6 +1,6 @@
 # CubeStats: Project Plan
 
-> **Status:** Phase 0 done, Phase 1 core port done (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
+> **Status:** Phases 0 and 2 done, Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
 
 ---
 
@@ -257,11 +257,11 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 ### Phase 2: Timer, scrambles, sessions (MVP 1–3)
 - [x] SQLDelight schema v1, migrations setup, repositories (interfaces in `core/repo`, SQL in `desktop/data`), repository tests.
 - [x] App shell: nav (Timer / Solves / Stats / Charts / Settings), light and dark themes, session picker, Practice/Comp toggle.
-- [ ] Timer screen with hold-to-arm, inspection with cues, distraction-free mode.
-- [ ] TNoodle 3x3 scrambles with 2D preview.
-- [ ] Penalties, comments, delete/undo, retry scramble.
-- [ ] Practice / comp mode toggle; comp rules (forced inspection, no retry, no delete); ao5 rounds.
-- [ ] Sessions CRUD (create + select done; rename, reorder, delete UI to do).
+- [x] Timer screen with hold-to-arm, inspection with cues (beep + flash), distraction-free mode, practice stats and comp round side panels.
+- [x] TNoodle scrambles (all WCA events, pre-generated in the background) with 2D preview.
+- [x] Penalties, comments, delete/undo, retry scramble on the timer screen (Ctrl+1/2/3, Ctrl+Del, Ctrl+Z, Ctrl+R). "Retry this scramble" from the solves list comes with the solves table.
+- [x] Practice / comp mode toggle; comp rules (forced inspection, no retry, no delete); ao5 rounds.
+- [x] Sessions CRUD (create, select, rename, reorder, soft delete).
 - [x] Settings screen (theme, arm delay, precision, inspection, cues, hide time per mode, include retries).
 
 ### Phase 3: Stats and progress chart (MVP 4) ⭐

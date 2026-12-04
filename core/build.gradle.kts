@@ -10,6 +10,7 @@ kotlin {
 dependencies {
     implementation(libs.kotlinx.serialization.json)
     api(libs.kotlinx.coroutines.core)
+    implementation(libs.tnoodle.scrambles)
     testImplementation(kotlin("test"))
 }
 

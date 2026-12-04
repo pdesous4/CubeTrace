@@ -11,20 +11,29 @@ private val CLOCK = Regex("""^\d+(:\d+){0,2}(\.\d+)?$""")
 private val DNF = Regex("""^DNF\s*(?:\((.*)\))?$""", RegexOption.IGNORE_CASE)
 
 /**
- * Format ms as "12.34" or "1:02.34" (rounded to hundredths).
+ * Format ms as "12.34" or "1:02.34", rounded to [decimals] places (2 or 3).
  * +Infinity → "DNF", null/NaN → "—".
  */
-fun formatTime(ms: Double?): String {
+fun formatTime(ms: Double?, decimals: Int = 2): String {
+    require(decimals == 2 || decimals == 3) { "decimals must be 2 or 3" }
     if (ms == null || ms.isNaN()) return "—"
     if (ms == Double.POSITIVE_INFINITY) return "DNF"
-    val cs = (ms / 10).roundToLong()
-    val minutes = cs / 6000
-    val rest = cs % 6000
-    val seconds = "${rest / 100}.${(rest % 100).toString().padStart(2, '0')}"
-    return if (minutes > 0) "$minutes:${seconds.padStart(5, '0')}" else seconds
+    val unitsPerSecond = if (decimals == 2) 100 else 1000
+    val units = (ms * unitsPerSecond / 1000).roundToLong()
+    val minutes = units / (60L * unitsPerSecond)
+    val rest = units % (60L * unitsPerSecond)
+    val seconds = "${rest / unitsPerSecond}.${(rest % unitsPerSecond).toString().padStart(decimals, '0')}"
+    return if (minutes > 0) "$minutes:${seconds.padStart(decimals + 3, '0')}" else seconds
 }
 
-fun formatTime(ms: Long): String = formatTime(ms.toDouble())
+fun formatTime(ms: Long, decimals: Int = 2): String = formatTime(ms.toDouble(), decimals)
+
+/** A solve as timers show it: "12.34", "14.34+" (+2 included) or "DNF(12.34)". */
+fun formatSolve(timeMs: Long, penalty: Penalty, decimals: Int = 2): String = when (penalty) {
+    Penalty.OK -> formatTime(timeMs, decimals)
+    Penalty.PLUS2 -> formatTime(timeMs + PLUS_TWO_MS, decimals) + "+"
+    Penalty.DNF -> "DNF(${formatTime(timeMs, decimals)})"
+}
 
 /** Parse "12.34", "1:02.34" or "1:00:02.5" into ms. Returns null if it isn't a clock time. */
 fun parseClock(text: String): Long? {

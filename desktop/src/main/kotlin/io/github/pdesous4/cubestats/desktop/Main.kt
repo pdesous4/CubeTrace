@@ -19,6 +19,7 @@ fun main() {
             onCloseRequest = ::exitApplication,
             title = "CubeStats",
             state = rememberWindowState(width = 1100.dp, height = 720.dp),
+            onPreviewKeyEvent = state::onKey,
         ) {
             AppShell(state)
         }

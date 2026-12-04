@@ -72,10 +72,10 @@ fun AppShell(state: AppState) {
                     Box(Modifier.fillMaxSize().padding(24.dp)) {
                         when (screen) {
                             Screen.TIMER -> TimerScreen(state)
-                            Screen.SOLVES -> Placeholder("Solves", "Solves table (Phase 3).")
-                            Screen.STATS -> Placeholder("Stats", "Stats tiles and averages (Phase 3).")
-                            Screen.CHARTS -> Placeholder("Charts", "Progress chart (Phase 3).")
-                            Screen.SETTINGS -> SettingsScreen(settings, state::updateSettings)
+                            Screen.SOLVES -> SolvesScreen(state)
+                            Screen.STATS -> StatsScreen(state)
+                            Screen.CHARTS -> ChartsScreen(state)
+                            Screen.SETTINGS -> SettingsScreen(settings, state::updateSettings, onAddSample = { state.addSampleSession(); state.screen = Screen.STATS })
                         }
                     }
                 }
@@ -208,13 +208,5 @@ private fun ManageSessionsDialog(state: AppState, onDismiss: () -> Unit) {
             confirmButton = { TextButton(onClick = { state.deleteSession(s.id); confirmDelete = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
         )
-    }
-}
-
-@Composable
-private fun Placeholder(title: String, body: String) {
-    Column(Modifier.width(480.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
-        Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

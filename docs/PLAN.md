@@ -1,6 +1,6 @@
 # CubeStats: Project Plan
 
-> **Status:** Phases 0 and 2 done, Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
+> **Status:** Phases 0, 2 and 3 done (⭐ resume milestone), Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
 
 ---
 
@@ -265,10 +265,10 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 - [x] Settings screen (theme, arm delay, precision, inspection, cues, hide time per mode, include retries).
 
 ### Phase 3: Stats and progress chart (MVP 4) ⭐
-- [ ] Stats tiles, current/best averages table, solves table (sort, filter, edit).
-- [ ] Progress chart (Canvas) with crosshair tooltip.
-- [ ] Sample data generator for the demo.
-- [ ] README screenshots → **put it on the resume.**
+- [x] Stats tiles, current/best averages table, solves table (sort, filter, edit).
+- [x] Progress chart (Canvas) with crosshair tooltip.
+- [x] Sample data generator for the demo.
+- [x] README screenshots → **put it on the resume.**
 
 ### Phase 4: Import and export (MVP 5)
 - [ ] csTimer import flow with preview and dedupe; Twisty Timer import.

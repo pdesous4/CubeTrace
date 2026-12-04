@@ -4,17 +4,27 @@ A local-first desktop app for Rubik's cube solvers: time your solves, import you
 csTimer history, and dig into detailed stats and charts. Everything stays on your
 computer.
 
-> **Status:** early development. The stats engine and importers work; the desktop UI is
-> just getting started. See [`docs/PLAN.md`](docs/PLAN.md) for the roadmap.
+> **Status:** early development. The timer, stats and progress chart work; importing is next.
+> See [`docs/PLAN.md`](docs/PLAN.md) for the roadmap.
 
-## Features (planned)
+![Progress chart](docs/screenshots/charts.png)
 
-- Timer with hold-to-arm, WCA inspection and cues
-- WCA scrambles
-- Single, mo3, ao5/12/50/100/1000 (current and best), with WCA trimming and DNF rules
-- Progress chart, histogram, PB history, session comparison
-- Import from csTimer (JSON and CSV), Twisty Timer and generic CSV
-- Phase splits (manual, audio cues, smart cubes)
+| Stats | Solves | Timer |
+|---|---|---|
+| ![Stats](docs/screenshots/stats.png) | ![Solves](docs/screenshots/solves.png) | ![Timer](docs/screenshots/timer.png) |
+
+*Screenshots use the built-in sample session (Settings → Sample data).*
+
+## Features
+
+- Timer with hold-to-arm, WCA inspection with 8 s/12 s cues, keyboard shortcuts for penalties, delete, undo and retry
+- Official WCA scrambles for all 13 events (TNoodle) with a scramble preview
+- Practice and comp modes: comp has forced inspection, no retries or deletes, and ao5 rounds
+- Stats: single, mo3, ao5/12/50/100/1000 (current and best) with WCA trimming and DNF rules, PB history
+- Progress chart drawn by hand on Compose Canvas: singles, ao12 and ao100, outlier clipping, crosshair tooltip
+- Solves table with search, penalty filter, sorting, editing and "retry this scramble"
+
+**Planned:** csTimer and Twisty Timer import, export and backups, histogram and session comparison, phase splits (manual, audio cues, smart cubes).
 
 ## Tech
 
@@ -33,6 +43,7 @@ Requires JDK 25 (Temurin recommended). The Gradle wrapper downloads everything e
 ./gradlew test               # run the core tests
 ./gradlew :desktop:run       # launch the app
 ./gradlew :desktop:packageMsi  # build a Windows installer
+./gradlew :desktop:test --tests "*ScreenshotTest" -Pscreenshots=docs/screenshots  # re-render the screenshots
 ```
 
 ## License

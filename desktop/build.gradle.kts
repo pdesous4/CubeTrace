@@ -37,6 +37,11 @@ tasks.test {
     useJUnitPlatform()
     // sqlite-jdbc loads a native library.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // -Pscreenshots=<dir> makes ScreenshotTest render the README screenshots into <dir>.
+    providers.gradleProperty("screenshots").orNull?.let {
+        systemProperty("cubestats.screenshots", rootProject.file(it).absolutePath)
+        outputs.upToDateWhen { false }
+    }
 }
 
 compose.desktop {

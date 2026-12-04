@@ -15,6 +15,7 @@ Open-source (GPL-3.0) local-first desktop app for Rubik's cube solvers: a timer,
 - `./gradlew test` runs the core and desktop (repository) tests.
 - `./gradlew :desktop:run` launches the app. Data lives in `%APPDATA%\CubeStats\cubestats.db`; pass `-Dcubestats.dataDir=<dir>` (e.g. via `JAVA_TOOL_OPTIONS`) to use a throwaway folder.
 - `./gradlew :desktop:packageMsi` builds the Windows installer.
+- `./gradlew :desktop:test --tests "*ScreenshotTest" -Pscreenshots=docs/screenshots` renders the README screenshots offscreen from the sample session (no window needed).
 
 ## Domain rules (core)
 - `Solve.timeMs` is the raw time WITHOUT the penalty. Effective = +2000 for +2, +Infinity for DNF.

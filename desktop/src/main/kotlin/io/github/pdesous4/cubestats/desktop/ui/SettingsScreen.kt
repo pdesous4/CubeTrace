@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -29,7 +30,7 @@ import io.github.pdesous4.cubestats.core.model.ThemeMode
 import kotlin.math.roundToLong
 
 @Composable
-fun SettingsScreen(settings: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit) {
+fun SettingsScreen(settings: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit, onAddSample: () -> Unit) {
     Column(
         Modifier.widthIn(max = 640.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -67,6 +68,14 @@ fun SettingsScreen(settings: AppSettings, update: ((AppSettings) -> AppSettings)
 
         Section("Stats") {
             Toggle("Include retries in practice stats", settings.includeRetries) { v -> update { it.copy(includeRetries = v) } }
+        }
+
+        Section("Sample data") {
+            Text(
+                "Adds a \"Sample 3x3\" session with 1,500 made-up solves (about 30 s improving to 15 s) to try out the stats and charts. Delete it from Manage sessions when you're done.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(onClick = onAddSample) { Text("Add sample session") }
         }
     }
 }

@@ -30,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -50,17 +49,12 @@ import io.github.pdesous4.cubestats.core.model.ModeRules
 import io.github.pdesous4.cubestats.core.model.Penalty
 import io.github.pdesous4.cubestats.core.model.Solve
 import io.github.pdesous4.cubestats.core.model.SolveMode
-import io.github.pdesous4.cubestats.core.stats.SolveFilter
 import io.github.pdesous4.cubestats.core.stats.Summary
-import io.github.pdesous4.cubestats.core.stats.summarize
 import io.github.pdesous4.cubestats.core.time.formatSolve
 import io.github.pdesous4.cubestats.core.time.formatTime
 import io.github.pdesous4.cubestats.core.timer.TimerState
 import io.github.pdesous4.cubestats.desktop.AppState
 import io.github.pdesous4.cubestats.desktop.timer.TimerController
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 
 private val HoldColor = Color(0xFFE5484D)
@@ -70,23 +64,17 @@ private val ArmedColor = Color(0xFF30A46C)
 fun TimerScreen(state: AppState) {
     val timer = state.timer
     val settings by state.settings.collectAsState()
-    val session by state.currentSession.collectAsState()
     val mode = settings.currentMode
 
-    LaunchedEffect(session, mode, settings) { timer.bind(session, mode, settings) }
     LaunchedEffect(Unit) {
         while (true) withFrameNanos { timer.onFrame(System.nanoTime()) }
     }
 
-    val sessionId = session?.id
-    val allSolves by remember(sessionId) { sessionId?.let(state.container.solves::observeSession) ?: emptyFlow() }
-        .collectAsState(emptyList())
-    val rounds by remember(sessionId) { sessionId?.let(state.container.rounds::observeSession) ?: emptyFlow() }
-        .collectAsState(emptyList())
-    val solves = remember(allSolves, mode, settings.includeRetries) {
-        SolveFilter(mode = mode, includeRetries = settings.includeRetries).apply(allSolves)
-    }
-    val summary by produceState<Summary?>(null, solves) { value = withContext(Dispatchers.Default) { summarize(solves) } }
+    val allSolves by state.allSolves.collectAsState()
+    val rounds by state.rounds.collectAsState()
+    val stats by state.stats.collectAsState()
+    val summary = stats?.summary
+    val solves = stats?.solves.orEmpty()
 
     // While timing, show only the time.
     val active = timer.state.let { it !is TimerState.Idle && it !is TimerState.Stopped }

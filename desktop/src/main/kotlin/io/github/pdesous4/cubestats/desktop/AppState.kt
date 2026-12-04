@@ -9,12 +9,31 @@ import io.github.pdesous4.cubestats.core.scramble.TNoodleScrambler
 import io.github.pdesous4.cubestats.desktop.timer.ScrambleQueue
 import io.github.pdesous4.cubestats.desktop.timer.TimerController
 import io.github.pdesous4.cubestats.core.model.SolveMode
+import io.github.pdesous4.cubestats.core.model.CompRound
+import io.github.pdesous4.cubestats.core.model.ModeRules
+import io.github.pdesous4.cubestats.core.model.Penalty
+import io.github.pdesous4.cubestats.core.model.Solve
+import io.github.pdesous4.cubestats.core.model.newId
 import io.github.pdesous4.cubestats.core.repo.SessionInfo
+import io.github.pdesous4.cubestats.core.sample.sampleSession
+import io.github.pdesous4.cubestats.core.stats.SolveFilter
+import io.github.pdesous4.cubestats.core.stats.SolveRow
+import io.github.pdesous4.cubestats.core.stats.Summary
+import io.github.pdesous4.cubestats.core.stats.solveRows
+import io.github.pdesous4.cubestats.core.stats.summarize
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -38,6 +57,15 @@ fun eventName(code: String): String = EVENTS.firstOrNull { it.first == code }?.s
 /** "OH practice · 3x3 One-Handed", or just "3x3" when the name is the event name. */
 fun sessionLabel(s: io.github.pdesous4.cubestats.core.repo.SessionInfo): String =
     if (s.name == eventName(s.event)) s.name else "${s.name} · ${eventName(s.event)}"
+
+/** Stats for the current session and mode, computed off the UI thread. */
+data class SessionStats(
+    /** Solves that count in stats (current mode, retries per the setting), oldest first. */
+    val solves: List<Solve>,
+    val summary: Summary,
+    /** Every solve of the current mode for the solves table, retries included. */
+    val rows: List<SolveRow>,
+)
 
 /** App-wide UI state: settings, sessions, the current session and mode, and the timer. */
 class AppState(val container: AppContainer, private val scope: CoroutineScope) {
@@ -63,7 +91,37 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
         combine(sessions, settings) { list, s -> list.firstOrNull { it.id == s.currentSessionId } ?: list.firstOrNull() }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
+    private val sessionId: Flow<String?> = currentSession.map { it?.id }.distinctUntilChanged()
+
+    /** All solves of the current session (both modes), oldest first. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allSolves: StateFlow<List<Solve>> =
+        sessionId.flatMapLatest { id -> id?.let(container.solves::observeSession) ?: flowOf(emptyList()) }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val rounds: StateFlow<List<CompRound>> =
+        sessionId.flatMapLatest { id -> id?.let(container.rounds::observeSession) ?: flowOf(emptyList()) }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    val statsFilter: StateFlow<SolveFilter> =
+        settings.map { SolveFilter(mode = it.currentMode, includeRetries = it.includeRetries) }
+            .distinctUntilChanged()
+            .stateIn(scope, SharingStarted.Eagerly, SolveFilter())
+
+    val stats: StateFlow<SessionStats?> =
+        combine(allSolves, statsFilter) { all, filter ->
+            val solves = filter.apply(all)
+            SessionStats(solves, summarize(solves), solveRows(all, filter))
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
     init {
+        // The timer follows the current session, mode and settings on every screen.
+        scope.launch {
+            combine(currentSession, settings) { s, st -> s to st }.collect { (s, st) -> timer.bind(s, st.currentMode, st) }
+        }
         // First launch: start with a 3x3 session.
         scope.launch {
             if (container.sessions.observeAll().first().isEmpty()) {
@@ -103,6 +161,46 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     fun deleteSession(id: String) {
         if (sessions.value.size <= 1) return
         scope.launch { container.sessions.delete(id) }
+    }
+
+    // ---- editing solves from the solves table ----
+
+    fun setPenalty(solve: Solve, penalty: Penalty) {
+        timer.solveEdited(solve.copy(penalty = penalty))
+        scope.launch { container.solves.setPenalty(solve.id, penalty) }
+    }
+
+    fun setComment(solve: Solve, comment: String) {
+        timer.solveEdited(solve.copy(comment = comment))
+        scope.launch { container.solves.setComment(solve.id, comment) }
+    }
+
+    /** Soft-deletes a practice solve. Returns false for comp solves, which can't be deleted. */
+    fun deleteSolve(solve: Solve): Boolean {
+        if (!ModeRules.canDelete(solve)) return false
+        timer.solveDeleted(solve.id)
+        scope.launch { container.solves.delete(solve.id) }
+        return true
+    }
+
+    fun restoreSolve(solve: Solve) {
+        scope.launch { container.solves.restore(solve.id) }
+    }
+
+    /** Goes to the timer with [solve]'s scramble loaded for a retry (practice only). */
+    fun retryScramble(solve: Solve) {
+        screen = Screen.TIMER
+        timer.retryScramble(solve)
+    }
+
+    /** Adds a deterministic 1,500-solve "Sample 3x3" session for trying out the stats, and selects it. */
+    fun addSampleSession() {
+        scope.launch {
+            val sample = sampleSession()
+            val s = container.sessions.create(sample.name, "333")
+            container.solves.addAll(s.id, sample.solves.map { it.copy(id = newId()) })
+            container.settings.update { it.copy(currentSessionId = s.id, currentMode = SolveMode.PRACTICE) }
+        }
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {

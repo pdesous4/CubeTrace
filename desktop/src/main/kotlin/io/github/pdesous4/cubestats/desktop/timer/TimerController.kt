@@ -249,6 +249,15 @@ class TimerController(
         loadNextScramble()
     }
 
+    /** Keeps the last-solve display in sync with an edit made elsewhere (e.g. the solves table). */
+    fun solveEdited(updated: Solve) {
+        if (lastSolve?.id == updated.id) lastSolve = updated
+    }
+
+    fun solveDeleted(id: String) {
+        if (lastSolve?.id == id) lastSolve = null
+    }
+
     private fun isIdle() = state is TimerState.Idle || state is TimerState.Stopped
 
     private fun loadNextScramble() {

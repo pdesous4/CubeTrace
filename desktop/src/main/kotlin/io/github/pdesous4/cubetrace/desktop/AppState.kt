@@ -1,0 +1,295 @@
+package io.github.pdesous4.cubetrace.desktop
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.KeyEvent
+import io.github.pdesous4.cubetrace.core.model.AppSettings
+import io.github.pdesous4.cubetrace.core.model.Categories
+import io.github.pdesous4.cubetrace.core.model.StatsScope
+import io.github.pdesous4.cubetrace.core.scramble.TNoodleScrambler
+import io.github.pdesous4.cubetrace.desktop.data.ImportExport
+import io.github.pdesous4.cubetrace.desktop.timer.ScrambleQueue
+import io.github.pdesous4.cubetrace.desktop.timer.TimerController
+import io.github.pdesous4.cubetrace.core.model.SolveMode
+import io.github.pdesous4.cubetrace.core.model.CompRound
+import io.github.pdesous4.cubetrace.core.model.ModeRules
+import io.github.pdesous4.cubetrace.core.model.Penalty
+import io.github.pdesous4.cubetrace.core.model.Solve
+import io.github.pdesous4.cubetrace.core.model.newId
+import io.github.pdesous4.cubetrace.core.repo.SessionInfo
+import io.github.pdesous4.cubetrace.core.sample.sampleSession
+import io.github.pdesous4.cubetrace.core.stats.SolveFilter
+import io.github.pdesous4.cubetrace.core.stats.SolveRow
+import io.github.pdesous4.cubetrace.core.stats.Summary
+import io.github.pdesous4.cubetrace.core.stats.solveRows
+import io.github.pdesous4.cubetrace.core.stats.summarize
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class Screen(val label: String, val glyph: String) {
+    TIMER("Timer", "◷"),
+    SOLVES("Solves", "≡"),
+    STATS("Stats", "Σ"),
+    CHARTS("Charts", "∿"),
+    DATA("Data", "⇅"),
+    SETTINGS("Settings", "⚙"),
+}
+
+/** WCA event codes offered when creating a session. */
+val EVENTS = listOf(
+    "333" to "3x3", "222" to "2x2", "444" to "4x4", "555" to "5x5", "666" to "6x6", "777" to "7x7",
+    "333oh" to "3x3 One-Handed", "333bf" to "3x3 Blindfolded", "pyram" to "Pyraminx",
+    "skewb" to "Skewb", "minx" to "Megaminx", "sq1" to "Square-1", "clock" to "Clock",
+)
+
+fun eventName(code: String): String = EVENTS.firstOrNull { it.first == code }?.second ?: code
+
+/**
+ * "OH practice · 3x3 One-Handed", or just "3x3" when the name is the event name.
+ * Training sessions add their category unless the name already says it: "Drills · 3x3 · PLL".
+ */
+fun sessionLabel(s: SessionInfo): String {
+    val parts = mutableListOf(s.name)
+    if (s.name != eventName(s.event)) parts += eventName(s.event)
+    val category = Categories.name(s.category)
+    if (s.category != Categories.FULL && !s.name.contains(category, ignoreCase = true)) parts += category
+    return parts.joinToString(" · ")
+}
+
+/** Sessions pooled with [s] in combined stats: the same event and category. */
+fun sessionGroup(s: SessionInfo, all: List<SessionInfo>): List<SessionInfo> =
+    all.filter { it.event == s.event && it.category == s.category }
+
+/** "All 3x3" for full solves, "All F2L · 3x3" for a training category. */
+fun allLabel(s: SessionInfo): String =
+    if (s.category == Categories.FULL) "All ${eventName(s.event)}" else "All ${Categories.name(s.category)} · ${eventName(s.event)}"
+
+/** What the stats screens cover. */
+data class StatsView(
+    val current: SessionInfo,
+    /** The current session alone, or its whole group when [combined]. */
+    val sessions: List<SessionInfo>,
+    val combined: Boolean,
+    /** Sessions in the current session's group; the "All" option only appears when there are 2 or more. */
+    val groupSize: Int,
+) {
+    val allLabel: String get() = allLabel(current)
+
+    /** Shown under screen titles, e.g. "All 3x3 · 4 sessions". Null for a single session. */
+    val subtitle: String? get() = if (combined) "$allLabel · ${sessions.size} sessions" else null
+}
+
+/** Stats for the current session and mode, computed off the UI thread. */
+data class SessionStats(
+    /** Solves that count in stats (current mode, retries per the setting), oldest first. */
+    val solves: List<Solve>,
+    val summary: Summary,
+    /** Every solve of the current mode for the solves table, retries included. */
+    val rows: List<SolveRow>,
+)
+
+/** App-wide UI state: settings, sessions, the current session and mode, and the timer. */
+class AppState(val container: AppContainer, private val scope: CoroutineScope) {
+    var screen by mutableStateOf(Screen.TIMER)
+
+    val timer = TimerController(container, ScrambleQueue(TNoodleScrambler(), scope), scope)
+
+    /** Import, export and backups. */
+    val data = ImportExport(container)
+
+    /** Window-level key handler: timer keys work only on the timer screen. */
+    fun onKey(event: KeyEvent): Boolean = screen == Screen.TIMER && timer.onKey(event)
+
+    fun abandonRound(roundId: String) {
+        scope.launch { container.rounds.abandon(roundId) }
+    }
+
+    val settings: StateFlow<AppSettings> =
+        container.settings.observe().stateIn(scope, SharingStarted.Eagerly, AppSettings())
+
+    val sessions: StateFlow<List<SessionInfo>> =
+        container.sessions.observeAll().stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** The selected session, falling back to the first one if the saved id is gone. */
+    val currentSession: StateFlow<SessionInfo?> =
+        combine(sessions, settings) { list, s -> list.firstOrNull { it.id == s.currentSessionId } ?: list.firstOrNull() }
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
+    private val sessionId: Flow<String?> = currentSession.map { it?.id }.distinctUntilChanged()
+
+    /** All solves of the current session (both modes), oldest first. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allSolves: StateFlow<List<Solve>> =
+        sessionId.flatMapLatest { id -> id?.let(container.solves::observeSession) ?: flowOf(emptyList()) }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val rounds: StateFlow<List<CompRound>> =
+        sessionId.flatMapLatest { id -> id?.let(container.rounds::observeSession) ?: flowOf(emptyList()) }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    val statsFilter: StateFlow<SolveFilter> =
+        settings.map { SolveFilter(mode = it.currentMode, includeRetries = it.includeRetries) }
+            .distinctUntilChanged()
+            .stateIn(scope, SharingStarted.Eagerly, SolveFilter())
+
+    private fun statsOf(solves: Flow<List<Solve>>): Flow<SessionStats> =
+        combine(solves, statsFilter, settings.map { it.decimals }.distinctUntilChanged()) { all, filter, decimals ->
+            val counted = filter.apply(all)
+            SessionStats(counted, summarize(counted, decimals), solveRows(all, filter, decimals))
+        }.flowOn(Dispatchers.Default)
+
+    /** Stats of the current session alone. The timer always shows these. */
+    val sessionStats: StateFlow<SessionStats?> = statsOf(allSolves).stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** The current session, or (in the "All" scope) every session with its event and category. */
+    val statsView: StateFlow<StatsView?> =
+        combine(currentSession, sessions, settings.map { it.statsScope }.distinctUntilChanged()) { current, list, scopeSetting ->
+            current ?: return@combine null
+            val group = sessionGroup(current, list)
+            val combined = scopeSetting == StatsScope.ALL && group.size > 1
+            StatsView(current, if (combined) group else listOf(current), combined, group.size)
+        }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Session ids when combining, else null (the current session's flows are reused). */
+    private val combinedIds: Flow<List<String>?> =
+        statsView.map { v -> v?.takeIf { it.combined }?.sessions?.map { it.id } }.distinctUntilChanged()
+
+    /** Solves (both modes) the stats screens cover, oldest first. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val scopeSolves: StateFlow<List<Solve>> =
+        combinedIds.flatMapLatest { ids -> ids?.let(container.solves::observeSessions) ?: allSolves }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val scopeRounds: StateFlow<List<CompRound>> =
+        combinedIds.flatMapLatest { ids -> ids?.let(container.rounds::observeSessions) ?: rounds }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Stats for the Stats, Charts and Solves screens: the current session or the combined group. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val stats: StateFlow<SessionStats?> =
+        combinedIds.map { it != null }.distinctUntilChanged()
+            .flatMapLatest { combined -> if (combined) statsOf(scopeSolves) else sessionStats }
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
+    init {
+        // The timer follows the current session, mode and settings on every screen.
+        scope.launch {
+            combine(currentSession, settings) { s, st -> s to st }.collect { (s, st) -> timer.bind(s, st.currentMode, st) }
+        }
+        // First launch: start with a 3x3 session.
+        scope.launch {
+            if (container.sessions.observeAll().first().isEmpty()) {
+                val s = container.sessions.create("3x3", "333")
+                container.settings.update { it.copy(currentSessionId = s.id) }
+            }
+        }
+        // Daily safety net: a JSON backup on launch if the last one is over a day old.
+        scope.launch {
+            if (container.settings.get().autoBackup) {
+                try {
+                    data.backupIfDue()
+                } catch (e: java.io.IOException) {
+                    System.err.println("Automatic backup failed: ${e.message}")
+                }
+            }
+        }
+    }
+
+    fun selectSession(id: String) = updateSettings { it.copy(currentSessionId = id) }
+
+    fun setMode(mode: SolveMode) = updateSettings { it.copy(currentMode = mode) }
+
+    fun setStatsScope(value: StatsScope) = updateSettings { it.copy(statsScope = value) }
+
+    fun createSession(name: String, event: String, category: String = Categories.FULL) {
+        scope.launch {
+            val s = container.sessions.create(name.trim().ifEmpty { eventName(event) }, event, Categories.normalize(category))
+            container.settings.update { it.copy(currentSessionId = s.id) }
+        }
+    }
+
+    fun renameSession(id: String, name: String) {
+        if (name.isBlank()) return
+        scope.launch { container.sessions.rename(id, name.trim()) }
+    }
+
+    fun setSessionCategory(id: String, category: String) {
+        scope.launch { container.sessions.setCategory(id, Categories.normalize(category)) }
+    }
+
+    /** Moves a session up (-1) or down (+1) in the list. */
+    fun moveSession(id: String, delta: Int) {
+        val ids = sessions.value.map { it.id }.toMutableList()
+        val from = ids.indexOf(id)
+        val to = from + delta
+        if (from < 0 || to !in ids.indices) return
+        ids.add(to, ids.removeAt(from))
+        scope.launch { container.sessions.reorder(ids) }
+    }
+
+    /** Soft-deletes a session (its solves stay in the database). The last session can't be deleted. */
+    fun deleteSession(id: String) {
+        if (sessions.value.size <= 1) return
+        scope.launch { container.sessions.delete(id) }
+    }
+
+    // ---- editing solves from the solves table ----
+
+    fun setPenalty(solve: Solve, penalty: Penalty) {
+        timer.solveEdited(solve.copy(penalty = penalty))
+        scope.launch { container.solves.setPenalty(solve.id, penalty) }
+    }
+
+    fun setComment(solve: Solve, comment: String) {
+        timer.solveEdited(solve.copy(comment = comment))
+        scope.launch { container.solves.setComment(solve.id, comment) }
+    }
+
+    /** Soft-deletes a practice solve. Returns false for comp solves, which can't be deleted. */
+    fun deleteSolve(solve: Solve): Boolean {
+        if (!ModeRules.canDelete(solve)) return false
+        timer.solveDeleted(solve.id)
+        scope.launch { container.solves.delete(solve.id) }
+        return true
+    }
+
+    fun restoreSolve(solve: Solve) {
+        scope.launch { container.solves.restore(solve.id) }
+    }
+
+    /** Goes to the timer with [solve]'s scramble loaded for a retry (practice only). */
+    fun retryScramble(solve: Solve) {
+        screen = Screen.TIMER
+        timer.retryScramble(solve)
+    }
+
+    /** Adds a deterministic 1,500-solve "Sample 3x3" session for trying out the stats, and selects it. */
+    fun addSampleSession() {
+        scope.launch {
+            val sample = sampleSession()
+            val s = container.sessions.create(sample.name, "333")
+            container.solves.addAll(s.id, sample.solves.map { it.copy(id = newId()) })
+            container.settings.update { it.copy(currentSessionId = s.id, currentMode = SolveMode.PRACTICE) }
+        }
+    }
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        scope.launch { container.settings.update(transform) }
+    }
+}

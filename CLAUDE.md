@@ -1,4 +1,4 @@
-# CubeStats
+# CubeTrace
 
 Open-source (GPL-3.0) local-first desktop app for Rubik's cube solvers: a timer, csTimer/Twisty imports, and detailed stats and charts. The full plan and roadmap are in `docs/PLAN.md`.
 
@@ -6,14 +6,14 @@ Open-source (GPL-3.0) local-first desktop app for Rubik's cube solvers: a timer,
 - Kotlin 2.5, Compose Multiplatform 1.13 (Desktop), Gradle 9.9 wrapper with a version catalog (`gradle/libs.versions.toml`).
 - JDK: Temurin 25 via `jvmToolchain(25)`. The shell's default `java` may be a different JDK, so set `JAVA_HOME` to `C:\Program Files\Eclipse Adoptium\jdk-25.0.5.10002-hotspot` when running Gradle from a terminal.
 - Modules:
-  - `core`: pure Kotlin. Model, stats, importers, timer state machine. No Compose, SQL, file I/O, audio or Bluetooth. Package `io.github.pdesous4.cubestats.core`.
-  - `desktop`: Compose Desktop app. Package `io.github.pdesous4.cubestats.desktop`. SQLDelight schema in `src/main/sqldelight` (v1 = the `.sq` files; later changes are numbered `.sqm` migrations). Repository interfaces live in `core/repo`, SQL implementations in `desktop/data`.
+  - `core`: pure Kotlin. Model, stats, importers, timer state machine. No Compose, SQL, file I/O, audio or Bluetooth. Package `io.github.pdesous4.cubetrace.core`.
+  - `desktop`: Compose Desktop app. Package `io.github.pdesous4.cubetrace.desktop`. SQLDelight schema in `src/main/sqldelight` (v1 = the `.sq` files; later changes are numbered `.sqm` migrations). Repository interfaces live in `core/repo`, SQL implementations in `desktop/data`.
 - Practice/comp modes: each solve has a `mode`; comp rules (no retry, no delete, forced inspection, ao5 rounds) live in `core/model/Comp.kt` (`ModeRules`).
 - 100% local for now (no server). Keep it server-ready: UUID ids, `updated_at`, soft deletes, repositories, migrations.
 
 ## Commands
 - `./gradlew test` runs the core and desktop (repository) tests.
-- `./gradlew :desktop:run` launches the app. Data lives in `%APPDATA%\CubeStats\cubestats.db` (daily JSON backups in `backups\` next to it); pass `-Dcubestats.dataDir=<dir>` (e.g. via `JAVA_TOOL_OPTIONS`) to use a throwaway folder.
+- `./gradlew :desktop:run` launches the app. Data lives in `%APPDATA%\CubeTrace\cubetrace.db` (daily JSON backups in `backups\` next to it); pass `-Dcubetrace.dataDir=<dir>` (e.g. via `JAVA_TOOL_OPTIONS`) to use a throwaway folder.
 - `./gradlew :desktop:packageMsi` builds the Windows installer.
 - `./gradlew :desktop:test --tests "*ScreenshotTest" -Pscreenshots=docs/screenshots` renders the README screenshots offscreen from the sample session (no window needed).
 

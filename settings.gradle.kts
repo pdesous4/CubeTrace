@@ -1,4 +1,4 @@
-rootProject.name = "cubestats"
+rootProject.name = "cubetrace"
 
 pluginManagement {
     repositories {

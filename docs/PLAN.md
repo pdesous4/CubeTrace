@@ -1,4 +1,4 @@
-# CubeStats: Project Plan
+# CubeTrace: Project Plan
 
 > **Status:** Phases 0, 2, 3 (⭐ resume milestone) and 4 done, Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
 
@@ -186,7 +186,7 @@ Style rules from the design notes:
 
 ### 5.8 Import and export
 - **Import:** csTimer JSON and CSV, then Twisty Timer and generic CSV. Flow: choose file → preview the sessions found → choose which to import → map to existing or new sessions. Dedupe on `import_key` (date + time + scramble).
-- **Export:** CubeStats JSON (lossless, including splits and moves) and CSV. Possibly a csTimer-compatible export later.
+- **Export:** CubeTrace JSON (lossless, including splits and moves) and CSV. Possibly a csTimer-compatible export later.
 - Export doubles as backup, with an optional automatic backup on exit.
 
 ### 5.9 Splits
@@ -370,7 +370,7 @@ Only after v0.1 ships. Each tier is its own go/no-go decision (see §5.12).
 ## 9. Repository layout (planned)
 
 ```
-CubeStats/
+CubeTrace/
 ├─ core/src/{main,test}/kotlin/...      # pure logic
 ├─ desktop/src/main/kotlin/...          # Compose app
 ├─ desktop/src/main/sqldelight/...      # schema + migrations
@@ -402,7 +402,7 @@ CubeStats/
 ## 12. Open decisions
 1. ~~JDK~~: **Temurin 25 LTS** (decided 2026-12-03; 21 as fallback).
 2. ~~Storage library~~: **SQLDelight** (decided).
-- **Package:** `io.github.pdesous4.cubestats` (decided).
+- **Package:** `io.github.pdesous4.cubetrace` (decided).
 - **Git:** local only for now; Patrick creates the GitHub repo and pushes later.
 3. **Smart cube model:** none owned yet (2026-12-03). The model he buys decides the first protocol and Spike A.
 4. ~~Retry setting direction~~: retries excluded from stats by default (decided 2026-12-03).

@@ -1,0 +1,140 @@
+package io.github.pdesous4.cubetrace.desktop.timer
+
+import io.github.pdesous4.cubetrace.core.model.AppSettings
+import io.github.pdesous4.cubetrace.core.model.Penalty
+import io.github.pdesous4.cubetrace.core.model.SolveMode
+import io.github.pdesous4.cubetrace.core.repo.SessionInfo
+import io.github.pdesous4.cubetrace.core.scramble.Scrambler
+import io.github.pdesous4.cubetrace.desktop.AppContainer
+import io.github.pdesous4.cubetrace.desktop.data.Databases
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private val Int.ms: Long get() = this * 1_000_000L
+
+/** Numbered scrambles so tests can tell them apart. */
+private class FakeScrambler : Scrambler {
+    var count = 0
+    override fun supports(event: String) = true
+    override fun generate(event: String) = "R U F${++count}"
+    override fun drawSvg(event: String, scramble: String): String? = null
+}
+
+class TimerControllerTest {
+    private val container = AppContainer(Databases.inMemory())
+    private val job = SupervisorJob()
+    private val scope = CoroutineScope(job + Dispatchers.Unconfined)
+    private val timer = TimerController(container, ScrambleQueue(FakeScrambler(), scope), scope, clock = { 1_000 })
+    private var t = 0L
+
+    /** Waits until every launched save/scramble job has finished. */
+    private suspend fun settle() = withTimeout(5_000) {
+        while (job.children.any { it.isActive }) yield()
+    }
+
+    private suspend fun setUp(mode: SolveMode, settings: AppSettings = AppSettings()): SessionInfo {
+        val session = container.sessions.create("3x3", "333")
+        timer.bind(session, mode, settings)
+        settle()
+        return session
+    }
+
+    /** Hold space past the arm delay, release, solve for [solveMs], press to stop, release. */
+    private suspend fun solve(solveMs: Int) {
+        timer.press(t); t += 400.ms
+        timer.onFrame(t)
+        timer.release(t); t += solveMs.ms
+        timer.press(t); t += 50.ms
+        timer.release(t); t += 1_000.ms
+        settle()
+    }
+
+    private suspend fun saved(session: SessionInfo) = container.solves.observeSession(session.id).first()
+
+    @Test fun `a practice solve is saved with its scramble`() = runBlocking {
+        val session = setUp(SolveMode.PRACTICE)
+        val scramble = timer.scramble?.text
+        assertNotNull(scramble)
+        solve(12_340)
+
+        val s = saved(session).single()
+        assertEquals(12_340, s.timeMs)
+        assertEquals(scramble, s.scramble)
+        assertEquals(SolveMode.PRACTICE, s.mode)
+        assertEquals("333", s.event)
+        assertTrue(timer.scramble?.text != scramble, "a new scramble is shown after the solve")
+    }
+
+    @Test fun `penalty, delete and undo on the last solve`() = runBlocking {
+        val session = setUp(SolveMode.PRACTICE)
+        solve(10_000)
+        timer.setPenalty(Penalty.PLUS2); settle()
+        assertEquals(Penalty.PLUS2, saved(session).single().penalty)
+
+        timer.deleteLast(); settle()
+        assertTrue(saved(session).isEmpty())
+        timer.undoDelete(); settle()
+        assertEquals(1, saved(session).size)
+    }
+
+    @Test fun `retry reuses the scramble and links the original, then the fresh scramble comes back`() = runBlocking {
+        val session = setUp(SolveMode.PRACTICE)
+        val first = timer.scramble!!.text
+        solve(10_000)
+        val fresh = timer.scramble!!.text
+
+        timer.retryLast(); settle()
+        assertEquals(first, timer.scramble!!.text)
+        solve(9_000)
+
+        val (original, retry) = saved(session)
+        assertEquals(original.id, retry.retryOf)
+        assertEquals(first, retry.scramble)
+        assertEquals(fresh, timer.scramble!!.text)
+    }
+
+    @Test fun `comp mode forces inspection, groups rounds of 5 and blocks retry and delete`() = runBlocking {
+        val session = setUp(SolveMode.COMP, AppSettings(practiceInspection = false))
+
+        // Inspection is on even though the practice setting is off: press/release starts it.
+        timer.press(t); t += 50.ms
+        timer.release(t); t += 16_000.ms // 16 s of inspection -> +2
+        solve(10_000)
+        assertEquals(Penalty.PLUS2, saved(session).single().penalty)
+
+        timer.retryLast(); settle()
+        assertNull(timer.retrying, "no retries in comp")
+        timer.deleteLast(); settle()
+        assertEquals(1, saved(session).size, "no deleting in comp")
+
+        repeat(4) {
+            timer.press(t); t += 50.ms
+            timer.release(t); t += 5_000.ms
+            solve(11_000)
+        }
+        val solves = saved(session)
+        assertEquals(5, solves.size)
+        assertEquals(1, solves.map { it.roundId }.distinct().size)
+        assertNull(container.rounds.openRound(session.id), "round completes after 5 solves")
+        assertEquals(1, container.rounds.observeSession(session.id).first().size)
+    }
+
+    @Test fun `escape-style cancel discards a running solve`() = runBlocking {
+        val session = setUp(SolveMode.PRACTICE)
+        timer.press(t); t += 400.ms
+        timer.onFrame(t)
+        timer.release(t); t += 3_000.ms
+        timer.cancel(); settle()
+        assertTrue(saved(session).isEmpty())
+    }
+}

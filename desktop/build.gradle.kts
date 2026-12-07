@@ -24,8 +24,8 @@ dependencies {
 
 sqldelight {
     databases {
-        create("CubeStatsDatabase") {
-            packageName.set("io.github.pdesous4.cubestats.desktop.db")
+        create("CubeTraceDatabase") {
+            packageName.set("io.github.pdesous4.cubetrace.desktop.db")
             dialect(libs.sqldelight.sqlite.dialect)
             // Schema v1 is the .sq files. Each later change is a numbered
             // migration next to them: 1.sqm upgrades v1 to v2, and so on.
@@ -39,18 +39,18 @@ tasks.test {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     // -Pscreenshots=<dir> makes ScreenshotTest render the README screenshots into <dir>.
     providers.gradleProperty("screenshots").orNull?.let {
-        systemProperty("cubestats.screenshots", rootProject.file(it).absolutePath)
+        systemProperty("cubetrace.screenshots", rootProject.file(it).absolutePath)
         outputs.upToDateWhen { false }
     }
 }
 
 compose.desktop {
     application {
-        mainClass = "io.github.pdesous4.cubestats.desktop.MainKt"
+        mainClass = "io.github.pdesous4.cubetrace.desktop.MainKt"
         jvmArgs += "--enable-native-access=ALL-UNNAMED"
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
-            packageName = "CubeStats"
+            packageName = "CubeTrace"
             packageVersion = "0.1.0"
             description = "Rubik's cube timer and stats"
             vendor = "Patrick De Sousa"

@@ -1,4 +1,4 @@
-# CubeStats
+# CubeTrace
 
 A local-first desktop app for Rubik's cube solvers: time your solves, import your
 csTimer history, and dig into detailed stats and charts. Everything stays on your
@@ -50,4 +50,4 @@ Requires JDK 25 (Temurin recommended). The Gradle wrapper downloads everything e
 
 ## License
 
-[GPL-3.0](LICENSE). CubeStats uses [TNoodle](https://github.com/thewca/tnoodle-lib) (GPL-3.0) for WCA scrambles.
+[GPL-3.0](LICENSE). CubeTrace uses [TNoodle](https://github.com/thewca/tnoodle-lib) (GPL-3.0) for WCA scrambles.

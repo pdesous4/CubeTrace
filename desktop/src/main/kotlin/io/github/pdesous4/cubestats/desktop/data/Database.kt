@@ -36,4 +36,6 @@ object AppPaths {
     }
 
     val databaseFile: Path get() = dataDir.resolve("cubestats.db")
+
+    val backupDir: Path get() = dataDir.resolve("backups")
 }

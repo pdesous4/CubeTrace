@@ -39,5 +39,5 @@ data class CompRound(
 data class CompRoundWithSolves(val round: CompRound, val solves: List<Solve>) {
     /** The round's ao5 in ms (+Infinity for DNF), or null if unfinished or abandoned. */
     val result: Double?
-        get() = if (round.completedAt != null && solves.size == COMP_ROUND_SIZE) averageOf(solves.map { it.effectiveMs }) else null
+        get() = if (round.completedAt != null && solves.size == COMP_ROUND_SIZE) averageOf(solves.map { it.countedMs() }) else null
 }

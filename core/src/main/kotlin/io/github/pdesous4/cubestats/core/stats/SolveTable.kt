@@ -24,10 +24,10 @@ enum class PenaltyFilter { ALL, OK, PLUS2, DNF }
  * Builds table rows for [solves] (one mode, chronological). Solves that [filter] rejects
  * (other modes) are dropped; solves it rejects only because they are retries are kept but unnumbered.
  */
-fun solveRows(solves: List<Solve>, filter: SolveFilter): List<SolveRow> {
+fun solveRows(solves: List<Solve>, filter: SolveFilter, decimals: Int = 2): List<SolveRow> {
     val shown = solves.filter { filter.copy(includeRetries = true).matches(it) }
     val counted = shown.filter(filter::matches)
-    val values = counted.map { it.effectiveMs }
+    val values = counted.map { it.countedMs(decimals) }
     val ao5 = rollingAverage(values, 5)
     val ao12 = rollingAverage(values, 12)
     val indexById = HashMap<String, Int>(counted.size * 2)

@@ -32,6 +32,11 @@ SELECT * FROM solve
 WHERE session_id = ? AND deleted_at IS NULL
 ORDER BY solved_at, rowid;
 
+selectBySessions:
+SELECT * FROM solve
+WHERE session_id IN :sessionIds AND deleted_at IS NULL
+ORDER BY solved_at, rowid;
+
 selectById:
 SELECT * FROM solve WHERE id = ? AND deleted_at IS NULL;
 

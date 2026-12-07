@@ -1,6 +1,7 @@
 package io.github.pdesous4.cubestats.core.repo
 
 import io.github.pdesous4.cubestats.core.model.AppSettings
+import io.github.pdesous4.cubestats.core.model.Categories
 import io.github.pdesous4.cubestats.core.model.CompRound
 import io.github.pdesous4.cubestats.core.model.Penalty
 import io.github.pdesous4.cubestats.core.model.Solve
@@ -21,6 +22,8 @@ data class SessionInfo(
     /** WCA event code, e.g. "333". */
     val event: String,
     val sortOrder: Int,
+    /** Full solves or a kind of training. See [Categories]. */
+    val category: String = Categories.FULL,
 )
 
 interface SessionRepository {
@@ -29,9 +32,11 @@ interface SessionRepository {
 
     suspend fun get(id: String): SessionInfo?
 
-    suspend fun create(name: String, event: String): SessionInfo
+    suspend fun create(name: String, event: String, category: String = Categories.FULL): SessionInfo
 
     suspend fun rename(id: String, name: String)
+
+    suspend fun setCategory(id: String, category: String)
 
     /** Sets the display order to the order of [ids]. */
     suspend fun reorder(ids: List<String>)
@@ -45,6 +50,9 @@ interface SessionRepository {
 interface SolveRepository {
     /** A session's solves with their splits, oldest first. */
     fun observeSession(sessionId: String): Flow<List<Solve>>
+
+    /** Solves of several sessions merged, oldest first (combined stats). */
+    fun observeSessions(sessionIds: List<String>): Flow<List<Solve>>
 
     suspend fun get(id: String): Solve?
 
@@ -66,6 +74,9 @@ interface SolveRepository {
 interface CompRoundRepository {
     /** A session's rounds, oldest first. */
     fun observeSession(sessionId: String): Flow<List<CompRound>>
+
+    /** Rounds of several sessions, oldest first. */
+    fun observeSessions(sessionIds: List<String>): Flow<List<CompRound>>
 
     /** The session's unfinished round, if any. There is at most one. */
     suspend fun openRound(sessionId: String): CompRound?

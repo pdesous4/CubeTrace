@@ -19,6 +19,11 @@ SELECT * FROM comp_round
 WHERE session_id = ? AND deleted_at IS NULL
 ORDER BY started_at;
 
+selectBySessions:
+SELECT * FROM comp_round
+WHERE session_id IN :sessionIds AND deleted_at IS NULL
+ORDER BY started_at;
+
 selectOpen:
 SELECT * FROM comp_round
 WHERE session_id = ? AND completed_at IS NULL AND abandoned_at IS NULL AND deleted_at IS NULL

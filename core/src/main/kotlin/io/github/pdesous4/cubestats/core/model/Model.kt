@@ -25,8 +25,8 @@ data class Split(
 /**
  * One solve.
  *
- * [timeMs] is the raw time WITHOUT any penalty. Use [effectiveMs] for the
- * time that counts. [solvedAt] is UTC epoch milliseconds, or null when an
+ * [timeMs] is the raw time WITHOUT any penalty. Use [countedMs] for the
+ * time that counts in stats ([effectiveMs] is the exact value). [solvedAt] is UTC epoch milliseconds, or null when an
  * imported file has no date.
  */
 data class Solve(
@@ -61,6 +61,16 @@ data class Solve(
             Penalty.PLUS2 -> (timeMs + PLUS_TWO_MS).toDouble()
             Penalty.DNF -> Double.POSITIVE_INFINITY
         }
+
+    /**
+     * The time that counts in stats: the single truncated to [decimals] places first
+     * (WCA 9f1, as csTimer does: 12.349 counts as 12.34), then +2 applied; DNF = +Infinity.
+     */
+    fun countedMs(decimals: Int = 2): Double = when (penalty) {
+        Penalty.OK -> truncateMs(timeMs, decimals).toDouble()
+        Penalty.PLUS2 -> (truncateMs(timeMs, decimals) + PLUS_TWO_MS).toDouble()
+        Penalty.DNF -> Double.POSITIVE_INFINITY
+    }
 }
 
 /** A named group of solves for one event, e.g. "3x3 main". */
@@ -72,8 +82,13 @@ data class Session(
     /** Which importer or feature produced it, e.g. "csTimer". */
     val source: String = "CubeStats",
     val solves: List<Solve> = emptyList(),
+    /** Full solves or a kind of training. See [Categories]. */
+    val category: String = Categories.FULL,
 )
 
 const val PLUS_TWO_MS = 2000L
+
+/** [ms] truncated to [decimals] places (2 = hundredths, 3 = unchanged), as WCA records singles. */
+fun truncateMs(ms: Long, decimals: Int = 2): Long = if (decimals >= 3) ms else ms / 10 * 10
 
 fun newId(): String = UUID.randomUUID().toString()

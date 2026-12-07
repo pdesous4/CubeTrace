@@ -1,5 +1,6 @@
 package io.github.pdesous4.cubestats.desktop.data
 
+import io.github.pdesous4.cubestats.core.model.Categories
 import io.github.pdesous4.cubestats.core.model.CompRoundWithSolves
 import io.github.pdesous4.cubestats.core.model.Penalty
 import io.github.pdesous4.cubestats.core.model.Solve
@@ -26,6 +27,28 @@ class SqlRepositoriesTest {
     private val solves = SqlSolveRepository(db, clock, io)
     private val rounds = SqlCompRoundRepository(db, clock, io)
     private val settings = SqlSettingsRepository(db, io)
+
+    @Test fun `sessions keep their category, which can be changed`() = runBlocking {
+        val main = sessions.create("Main", "333")
+        val f2l = sessions.create("F2L", "333", "f2l")
+        assertEquals(listOf(Categories.FULL, "f2l"), sessions.observeAll().first().map { it.category })
+        sessions.setCategory(f2l.id, "ZBLL")
+        assertEquals("ZBLL", sessions.get(f2l.id)?.category)
+        assertEquals(Categories.FULL, sessions.get(main.id)?.category)
+    }
+
+    @Test fun `solves of several sessions merge by date with their splits`() = runBlocking {
+        val a = sessions.create("A", "333")
+        val b = sessions.create("B", "333")
+        val c = sessions.create("C", "333")
+        solves.add(a.id, Solve(10_000, solvedAt = 100, id = "a1"))
+        solves.add(b.id, Solve(11_000, solvedAt = 50, id = "b1", splits = listOf(Split("cross", 1_000))))
+        solves.add(a.id, Solve(12_000, solvedAt = 200, id = "a2"))
+        solves.add(c.id, Solve(13_000, solvedAt = 150, id = "c1"))
+        val merged = solves.observeSessions(listOf(a.id, b.id)).first()
+        assertEquals(listOf("b1", "a1", "a2"), merged.map { it.id })
+        assertEquals(listOf("cross"), merged[0].splits.map { it.phase })
+    }
 
     @Test fun `sessions are created in order, renamed, reordered and soft deleted`() = runBlocking {
         val a = sessions.create("Main", "333")

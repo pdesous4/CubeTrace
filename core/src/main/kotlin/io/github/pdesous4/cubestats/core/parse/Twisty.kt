@@ -1,5 +1,6 @@
 package io.github.pdesous4.cubestats.core.parse
 
+import io.github.pdesous4.cubestats.core.model.Categories
 import io.github.pdesous4.cubestats.core.model.PLUS_TWO_MS
 import io.github.pdesous4.cubestats.core.model.Penalty
 import io.github.pdesous4.cubestats.core.model.Session
@@ -41,8 +42,9 @@ fun parseTwisty(rows: List<List<String>>): List<Session> {
             Session(
                 id = "twisty-$key",
                 name = if (category == "Normal") pretty else "$pretty · $category",
-                event = pretty,
+                event = normalizeEvent(puzzle) ?: puzzle,
                 source = "Twisty Timer",
+                category = twistyCategory(category),
             ) to mutableListOf()
         }
         val penalty = when (r[5].trim()) {
@@ -62,3 +64,10 @@ fun parseTwisty(rows: List<List<String>>): List<Session> {
     }
     return groups.values.map { (session, solves) -> session.copy(solves = solves.sortedBy { it.solvedAt ?: 0 }) }
 }
+
+/**
+ * Twisty Timer categories are free text. One named like a built-in training category
+ * ("F2L", "PLL") becomes that category; anything else ("Normal", "OH", ...) is full solves.
+ */
+private fun twistyCategory(name: String): String =
+    Categories.normalize(name).takeIf(Categories::isBuiltIn) ?: Categories.FULL

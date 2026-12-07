@@ -1,5 +1,6 @@
 package io.github.pdesous4.cubestats.core.parse
 
+import io.github.pdesous4.cubestats.core.model.Categories
 import io.github.pdesous4.cubestats.core.model.PLUS_TWO_MS
 import io.github.pdesous4.cubestats.core.model.Penalty
 import io.github.pdesous4.cubestats.core.model.Session
@@ -49,9 +50,16 @@ fun parseCsTimer(root: JsonObject): List<Session> {
         val name = (info?.get("name") as? JsonPrimitive)?.contentOrNull ?: "Session $num"
         val scrType = ((info?.get("opt") as? JsonObject)?.get("scrType") as? JsonPrimitive)?.contentOrNull
         val rank = (info?.get("rank") as? JsonPrimitive)?.intOrNull ?: num.toInt()
+        // Training scrambles ("f2l", "pll", ...) are 3x3 sessions in a training category.
+        val training = csTimerTrainingCategory(scrType)
         sessions += Ranked(
             rank,
-            Session(id = "cstimer-$num", name = name, event = scrType, source = "csTimer", solves = solves),
+            Session(
+                id = "cstimer-$num", name = name,
+                event = if (training != null) "333" else normalizeEvent(scrType) ?: scrType,
+                source = "csTimer", solves = solves,
+                category = training?.let(Categories::normalize) ?: Categories.FULL,
+            ),
         )
     }
     return sessions.sortedBy { it.rank }.map { it.session }

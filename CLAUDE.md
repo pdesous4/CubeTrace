@@ -13,16 +13,18 @@ Open-source (GPL-3.0) local-first desktop app for Rubik's cube solvers: a timer,
 
 ## Commands
 - `./gradlew test` runs the core and desktop (repository) tests.
-- `./gradlew :desktop:run` launches the app. Data lives in `%APPDATA%\CubeStats\cubestats.db`; pass `-Dcubestats.dataDir=<dir>` (e.g. via `JAVA_TOOL_OPTIONS`) to use a throwaway folder.
+- `./gradlew :desktop:run` launches the app. Data lives in `%APPDATA%\CubeStats\cubestats.db` (daily JSON backups in `backups\` next to it); pass `-Dcubestats.dataDir=<dir>` (e.g. via `JAVA_TOOL_OPTIONS`) to use a throwaway folder.
 - `./gradlew :desktop:packageMsi` builds the Windows installer.
 - `./gradlew :desktop:test --tests "*ScreenshotTest" -Pscreenshots=docs/screenshots` renders the README screenshots offscreen from the sample session (no window needed).
 
 ## Domain rules (core)
 - `Solve.timeMs` is the raw time WITHOUT the penalty. Effective = +2000 for +2, +Infinity for DNF.
+- Singles count truncated to 0.01 s (WCA 9f1, as csTimer does) via `Solve.countedMs(decimals)`; stored times stay exact to the ms, and averages round when shown. With the 0.001 s precision setting nothing is truncated.
 - aoN trims ceil(5% of N) per side. More DNFs than the trim count makes it a DNF. mo3 is a plain mean; any DNF makes it a DNF.
 - Rolling averages use a sorted sliding window (perf test: ao1000 over 50k solves in under 1 s).
 - csTimer JSON: penalty 0 = OK, -1 = DNF, 2000·k = +2; timestamps are unix seconds; session names come from `properties.sessionData`, which may be a JSON string.
 - Delimiter detection samples several lines (Twisty backups have a comma header and semicolon rows).
+- Sessions have a category (`core/model/Category.kt`): `full` or training (built-in key or custom name). "All" stats pool sessions with the same event AND category, so training never mixes into full-solve stats. csTimer training scramble types (f2l, pll, zbll, ...) import as 3x3 in their category.
 - The timer state machine takes event times in nanoseconds; inspection over 15 s is +2, over 17 s is DNF.
 
 ## Working with the user

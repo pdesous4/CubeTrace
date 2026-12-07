@@ -20,6 +20,12 @@ JOIN solve ON solve.id = split.solve_id
 WHERE solve.session_id = ? AND split.deleted_at IS NULL
 ORDER BY split.solve_id, split.offset_ms;
 
+selectBySessions:
+SELECT split.* FROM split
+JOIN solve ON solve.id = split.solve_id
+WHERE solve.session_id IN :sessionIds AND split.deleted_at IS NULL
+ORDER BY split.solve_id, split.offset_ms;
+
 selectBySolve:
 SELECT * FROM split
 WHERE solve_id = ? AND deleted_at IS NULL

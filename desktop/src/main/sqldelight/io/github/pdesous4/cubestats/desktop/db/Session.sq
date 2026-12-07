@@ -7,27 +7,32 @@ CREATE TABLE session (
     sort_order INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    deleted_at INTEGER
+    deleted_at INTEGER,
+    -- "full" or a training category (built-in key or custom name). Added in 1.sqm.
+    category TEXT NOT NULL DEFAULT 'full'
 );
 
 selectAll:
-SELECT id, name, event, sort_order FROM session
+SELECT id, name, event, sort_order, category FROM session
 WHERE deleted_at IS NULL
 ORDER BY sort_order, created_at;
 
 selectById:
-SELECT id, name, event, sort_order FROM session
+SELECT id, name, event, sort_order, category FROM session
 WHERE id = ? AND deleted_at IS NULL;
 
 nextSortOrder:
 SELECT COALESCE(MAX(sort_order), -1) + 1 FROM session WHERE deleted_at IS NULL;
 
 insert:
-INSERT INTO session (id, name, event, sort_order, created_at, updated_at)
-VALUES (:id, :name, :event, :sortOrder, :now, :now);
+INSERT INTO session (id, name, event, category, sort_order, created_at, updated_at)
+VALUES (:id, :name, :event, :category, :sortOrder, :now, :now);
 
 rename:
 UPDATE session SET name = :name, updated_at = :now WHERE id = :id;
+
+setCategory:
+UPDATE session SET category = :category, updated_at = :now WHERE id = :id;
 
 setSortOrder:
 UPDATE session SET sort_order = :sortOrder, updated_at = :now WHERE id = :id;

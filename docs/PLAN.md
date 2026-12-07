@@ -1,6 +1,6 @@
 # CubeStats: Project Plan
 
-> **Status:** Phases 0, 2 and 3 done (⭐ resume milestone), Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
+> **Status:** Phases 0, 2, 3 (⭐ resume milestone) and 4 done, Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
 
 ---
 
@@ -36,6 +36,8 @@
 | Audio I/O | `javax.sound.sampled` | Mic capture, cue beeps, Stackmat line-in |
 | BLE (smart cubes) | **C# helper process** (.NET, Windows Bluetooth API) over stdin/stdout | Decided after the spike; SimpleBLE as fallback |
 | Charts and 3D | Hand-drawn on **Compose Canvas** | No chart or 3D library, on purpose |
+| Camera / vision (stretch, Phase 9) | **OpenCV + FFmpeg via JavaCV** (Bytedeco) | Capture, image processing, clip recording. Depend on per-OS native artifacts only (~100 MB, not the ~1 GB all-platform bundle) |
+| Vision model (stretch, tier 3 only) | Train in **Python/PyTorch**, run with **ONNX Runtime (Java)** | Python is never shipped in the app |
 | Tests | kotlin.test + JUnit 5 | |
 | CI/CD | GitHub Actions | Build and test on push; `.msi` built on `v*` tag |
 
@@ -51,6 +53,7 @@ All versions are pinned to the latest stable release when the project is scaffol
 │  timer/     TimerStateMachine wiring, key handling, inspection cues          │
 │  audio/     mic capture, ring buffer, VAD, Vosk, onset detection, Stackmat   │
 │  bluetooth/ SmartCubeTransport impl → spawns ble-helper.exe                  │
+│  vision/    (Phase 9) camera capture, sticker detection, clip recording      │
 │  data/      SQLDelight DB, repositories, migrations, settings                │
 └───────────────────────────────┬──────────────────────────────────────────────┘
                                 │ depends on
@@ -63,6 +66,7 @@ All versions are pinned to the latest stable release when the project is scaffol
 │  scramble/  TNoodle wrapper                                                  │
 │  cube/      cube state, move notation, CFOP phase detector, reconstruction   │
 │  smartcube/ protocol decoders (bytes → moves), per brand                     │
+│  vision/    (Phase 9) colour classification, faces → cube state (RGB in)     │
 │  math/      Vec3, Mat3, Quaternion (used by render3d and gyro)               │
 │  timer/     TimerStateMachine (pure, uses an injected clock)                 │
 └──────────────────────────────────────────────────────────────────────────────┘
@@ -83,10 +87,10 @@ native/ble-helper/   C# console app (Windows Bluetooth API) ⇄ JSON lines over 
 
 | Table | Key columns |
 |---|---|
-| `session` | `id` UUID, `name`, `event` (333, 222, …), `sort_order`, timestamps |
+| `session` | `id` UUID, `name`, `event` (333, 222, …), `category` (`full` or a training category; added in `1.sqm`), `sort_order`, timestamps |
 | `solve` | `id` UUID, `session_id`, `time_ms` (raw, **without** penalty), `penalty` (OK / PLUS2 / DNF), `scramble`, `event`, `mode` (PRACTICE / COMP), `round_id?` (comp only), `cube_id?`, `comment?`, `solved_at` (epoch ms UTC), `retry_of?` (solve id, practice only), `source` (timer / import / smartcube), `import_key?` (dedupe), timestamps |
 | `comp_round` | `id` UUID, `session_id`, `event`, `started_at`, `completed_at?` (set when the 5th solve lands), `abandoned_at?`, timestamps. A round's solves are the `solve` rows with its `round_id`, in `solved_at` order |
-| `split` | `id`, `solve_id`, `phase` (cross / f2l / oll / pll / custom label), `offset_ms`, `source` (manual / audio / smartcube), `edited` bool |
+| `split` | `id`, `solve_id`, `phase` (cross / f2l / oll / pll / custom label), `offset_ms`, `source` (manual / audio / smartcube / camera), `edited` bool |
 | `solve_moves` | `solve_id`, `encoding_version`, `data` BLOB (compact move + ms offset stream, optional gyro quaternions) |
 | `cube` | `id` UUID, `name`, `puzzle`, `notes`, `retired` bool, timestamps |
 | `setting` | `key`, `value` (JSON) |
@@ -149,7 +153,7 @@ Idle ─press─▶ Holding ─(held ≥ armDelay)─▶ Armed(green) ─release
 - In the solve list, retries show with a ↻ marker.
 
 ### 5.5 Sessions and solve management
-- Create, rename, reorder and delete sessions. Each session has an event.
+- Create, rename, reorder and delete sessions. Each session has an event. Each session also has a category: `Full solve` or training (Cross, F2L, Last slot, Last layer, OLL, PLL, BLD memo/execution, or a custom name). Stats screens can show the session alone or "All <event>", which combines every session with the same event and category, so training times never count toward full-solve stats. The timer always records into the current session.
 - Edit a solve's penalty, comment and cube after the fact.
 - Delete with undo (soft delete); "delete last solve" hotkey.
 - Gear: tag solves with the cube used, with a default cube per session.
@@ -226,7 +230,24 @@ keyword recognised ─▶ search back in buffer for the VAD speech onset ─▶ 
   - Optionally use the cube's gyro data to follow how the solver actually held it.
   - Pasted reconstructions (alg text) can also be animated.
 
-### 5.12 Settings
+### 5.12 Camera / vision (stretch goal, Phase 9)
+> **Very ambitious.** This is a stretch goal, not a commitment. Nothing here gets built until v0.1 (Phase 6) ships, and each tier starts only if the previous one turned out solid. Smart cubes (§5.10) stay the reliable way to get moves and splits; the camera is the no-extra-hardware alternative.
+
+Tiers, from easiest to hardest:
+
+| Tier | What it does | Difficulty |
+|---|---|---|
+| 1. Record solves | The webcam records each solve; the clip is saved with the solve and can be scrubbed for review or reconstruction | Easy |
+| 2. Scan the cube | Hold each face up to the camera before the solve; the stickers are read to verify the scramble was applied correctly and to show the state in 3D | Medium: grid detection is well known; colour calibration under real lighting is the fiddly part |
+| 3. Phase detection | Watch the solve and estimate when cross / F2L / OLL / PLL finish, writing `split` rows with `source = camera` | Hard: hands block the cube, motion blur, only ~3 faces visible. Expect approximate results that need the correction UI (§5.9) |
+| 4. Full move tracking | Video → move-by-move reconstruction | Research-level. Out of scope unless tiers 1–3 go unusually well |
+
+- **Layering:** camera capture and OpenCV processing live in `desktop/vision` behind a `CameraSource` interface, with a fake that replays recorded frames for tests. Colour classification and "six faces → cube state" are pure Kotlin in `core/vision` (RGB samples in), so they're unit-testable without OpenCV.
+- **Storage:** clips are files in the data dir (`videos/<solve id>.mp4`), referenced by a new `solve_video` table (`solve_id`, `path`, `offset_ms` to line up with the timer, timestamps) added as a migration. Deleting a solve soft-deletes the row; files are cleaned up separately.
+- **Timing:** align video frames to the timer's `nanoTime` the same way audio does (§5.9), with a measured camera latency.
+- **Privacy:** recording is off by default and fully local.
+
+### 5.13 Settings
 Arm delay, inspection on/off (practice; comp always on), cue sounds, timer precision, distraction-free mode (separately for practice and comp), include retries in stats (default off), theme, keyboard shortcuts, split keywords, audio device, default cube.
 
 ---
@@ -271,8 +292,8 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 - [x] README screenshots → **put it on the resume.**
 
 ### Phase 4: Import and export (MVP 5)
-- [ ] csTimer import flow with preview and dedupe; Twisty Timer import.
-- [ ] JSON and CSV export; automatic backup.
+- [x] csTimer import flow with preview and dedupe; Twisty Timer import.
+- [x] JSON and CSV export; automatic backup.
 
 ### Phase 5: Splits (MVP 6)
 - [ ] Manual splits; per-phase stats and chart.
@@ -304,6 +325,14 @@ Roughly in priority order:
 - Virtual cube (keyboard controls).
 - Themes, custom layout and full keyboard shortcuts.
 
+### Phase 9: Camera / vision (stretch goal, very ambitious)
+Only after v0.1 ships. Each tier is its own go/no-go decision (see §5.12).
+- [ ] **Spike C, camera:** JavaCV opens the webcam and shows a live feed in a Compose window; measure frame latency.
+- [ ] Tier 1: record a clip per solve (`solve_video` migration); playback with a scrubber in the solve detail view.
+- [ ] Tier 2: face scanning with a sticker-grid overlay, a colour calibration step, scramble verification, 3D preview of the scanned state.
+- [ ] Tier 3 (stretch): phase detection → `camera` splits. Record and label solves, train a small model in PyTorch, export to ONNX, run it with ONNX Runtime.
+- Tier 4 (full move tracking): not planned.
+
 ---
 
 ## 7. Testing strategy
@@ -315,6 +344,7 @@ Roughly in priority order:
 | Timer | State machine tests with a fake clock (arm delay, inspection +2/DNF edges at 15.00 s / 17.00 s) |
 | Audio | Offline tests on recorded `.wav` fixtures: keyword detected, onset within ±30 ms, clacks rejected |
 | Smart cube | Recorded BLE packet logs → expected moves; recorded solves → expected CFOP splits |
+| Vision | Pure colour classification tests in `core`; recorded frame/clip fixtures → expected face colours and (tier 3) expected splits within a tolerance |
 | Cube model | Move application, inverse, and scramble + solution = solved |
 | Storage | Migration tests (v1 database → latest) |
 | UI | Light: a few screenshot or smoke tests; mostly manual |
@@ -331,6 +361,8 @@ Roughly in priority order:
 | Vosk model size (~50 MB) bloats the installer | Low | Download the model on first use of audio splits |
 | TNoodle packaging or license | Low | Check early in Phase 2 |
 | Scope creep vs the job-hunt timeline | **High** | Protect the ⭐ milestone; everything after Phase 3 is optional polish |
+| Camera vision accuracy (lighting, sticker colours, occlusion) | **High** | Phase 9 is a stretch goal; tiers are independent; calibration step; correction UI; smart cubes cover the reliable path |
+| JavaCV native libs bloat the installer | Medium | Per-OS native artifacts only; optionally download vision components on first use |
 | Compose Desktop rough edges (keyboard focus, packaging) | Low/Med | Keep the UI simple; check packaging early with an empty app |
 
 ---
@@ -378,3 +410,4 @@ CubeStats/
 6. **Split phases:** fixed CFOP (cross/F2L/OLL/PLL), or user-defined phases (Roux, ZZ)?
 7. **Vosk model:** bundled vs downloaded on first use.
 8. ~~CLAUDE.md~~: updated to the local-first plan. `CLAUDE.local.md` is private; Patrick updates it.
+9. **Vision scope:** how far to take Phase 9 (added 2026-12-03 as a very ambitious stretch goal). Decide after Spike C and tier 1.

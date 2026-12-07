@@ -49,6 +49,7 @@ import io.github.pdesous4.cubestats.core.model.ModeRules
 import io.github.pdesous4.cubestats.core.model.Penalty
 import io.github.pdesous4.cubestats.core.model.Solve
 import io.github.pdesous4.cubestats.core.model.SolveMode
+import io.github.pdesous4.cubestats.core.model.truncateMs
 import io.github.pdesous4.cubestats.core.stats.Summary
 import io.github.pdesous4.cubestats.core.time.formatSolve
 import io.github.pdesous4.cubestats.core.time.formatTime
@@ -72,7 +73,7 @@ fun TimerScreen(state: AppState) {
 
     val allSolves by state.allSolves.collectAsState()
     val rounds by state.rounds.collectAsState()
-    val stats by state.stats.collectAsState()
+    val stats by state.sessionStats.collectAsState()
     val summary = stats?.summary
     val solves = stats?.solves.orEmpty()
 
@@ -150,7 +151,7 @@ private fun TimeDisplay(timer: TimerController, decimals: Int, hideRunning: Bool
             inspectionMs >= 15_000 -> "+2"
             else -> ceil((15_000 - inspectionMs) / 1000.0).toInt().toString()
         }
-        s is TimerState.Running -> if (hideRunning) "solving" else formatTime(timer.elapsedMs, decimals).dropLast(decimals - 1)
+        s is TimerState.Running -> if (hideRunning) "solving" else formatTime(truncateMs(timer.elapsedMs, decimals), decimals).dropLast(decimals - 1)
         s is TimerState.Stopped -> timer.lastSolve?.takeIf { it.timeMs == s.result.timeMs }
             ?.let { formatSolve(it.timeMs, it.penalty, decimals) } ?: formatSolve(s.result.timeMs, s.result.penalty, decimals)
         else -> timer.lastSolve?.let { formatSolve(it.timeMs, it.penalty, decimals) } ?: formatTime(0L, decimals)

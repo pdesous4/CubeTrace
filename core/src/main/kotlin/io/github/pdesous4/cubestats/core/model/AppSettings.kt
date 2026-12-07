@@ -5,6 +5,9 @@ import kotlinx.serialization.json.Json
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** What the stats screens cover: the current session, or every session with its event and category. */
+enum class StatsScope { SESSION, ALL }
+
 /**
  * User settings. Stored as one JSON value, so adding a field with a default
  * needs no migration, and unknown fields from newer versions are ignored.
@@ -28,6 +31,10 @@ data class AppSettings(
     /** Last-used session and mode, restored on start. */
     val currentSessionId: String? = null,
     val currentMode: SolveMode = SolveMode.PRACTICE,
+    /** Stats, charts and the solves table show the current session or all sessions like it. */
+    val statsScope: StatsScope = StatsScope.SESSION,
+    /** Write a JSON backup on launch if the last one is over a day old. */
+    val autoBackup: Boolean = true,
 ) {
     init {
         require(armDelayMs in 300..550) { "armDelayMs must be 300..550" }

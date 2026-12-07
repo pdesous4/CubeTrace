@@ -1,6 +1,8 @@
 package io.github.pdesous4.cubestats.core.parse
 
 import io.github.pdesous4.cubestats.core.model.Session
+import io.github.pdesous4.cubestats.core.export.looksLikeCubeStats
+import io.github.pdesous4.cubestats.core.export.parseCubeStats
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -27,12 +29,21 @@ fun importText(text: String, fileName: String = "Imported", zone: ZoneId = ZoneI
         } catch (e: Exception) {
             throw ImportException("This looks like JSON but could not be parsed.")
         }
+        if (looksLikeCubeStats(data)) {
+            val sessions = try {
+                parseCubeStats(data)
+            } catch (e: Exception) {
+                throw ImportException("This CubeStats export is damaged or from a newer version.")
+            }
+            if (sessions.all { it.solves.isEmpty() }) throw ImportException("The CubeStats export has no solves.")
+            return sessions.filter { it.solves.isNotEmpty() }
+        }
         if (looksLikeCsTimer(data)) {
             val sessions = parseCsTimer(data as JsonObject)
             if (sessions.isEmpty()) throw ImportException("The csTimer export has no solves.")
             return sessions
         }
-        throw ImportException("Unrecognised JSON format. Supported: csTimer export.")
+        throw ImportException("Unrecognised JSON format. Supported: csTimer and CubeStats exports.")
     }
 
     val rows = parseDelimited(trimmed, detectDelimiter(trimmed))

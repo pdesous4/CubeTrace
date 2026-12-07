@@ -4,7 +4,7 @@ A local-first desktop app for Rubik's cube solvers: time your solves, import you
 csTimer history, and dig into detailed stats and charts. Everything stays on your
 computer.
 
-> **Status:** early development. The timer, stats and progress chart work; importing is next.
+> **Status:** early development. The timer, stats, progress chart, import/export and backups work.
 > See [`docs/PLAN.md`](docs/PLAN.md) for the roadmap.
 
 ![Progress chart](docs/screenshots/charts.png)
@@ -23,8 +23,10 @@ computer.
 - Stats: single, mo3, ao5/12/50/100/1000 (current and best) with WCA trimming and DNF rules, PB history
 - Progress chart drawn by hand on Compose Canvas: singles, ao12 and ao100, outlier clipping, crosshair tooltip
 - Solves table with search, penalty filter, sorting, editing and "retry this scramble"
+- Import from csTimer (export file or CSV), Twisty Timer and generic CSV, with a preview and duplicate skipping
+- Export to JSON (lossless) and CSV; automatic daily backups
 
-**Planned:** csTimer and Twisty Timer import, export and backups, histogram and session comparison, phase splits (manual, audio cues, smart cubes).
+**Planned:** histogram and session comparison, phase splits (manual, audio cues, smart cubes).
 
 ## Tech
 

@@ -67,7 +67,7 @@ fun ChartsScreen(state: AppState) {
     var range by remember { mutableStateOf(Int.MAX_VALUE) }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ScreenTitle("Progress", settings.currentMode)
+        ScreenTitle("Progress", settings.currentMode, state.statsView.collectAsState().value?.subtitle)
         val s = stats
         if (s == null || s.summary.count < 3) {
             if (s != null && s.summary.count > 0) Text("Do a few more solves to see a chart.", color = MaterialTheme.colorScheme.onSurfaceVariant)

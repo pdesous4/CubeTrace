@@ -2,6 +2,7 @@ package io.github.pdesous4.cubestats.core.time
 
 import io.github.pdesous4.cubestats.core.model.PLUS_TWO_MS
 import io.github.pdesous4.cubestats.core.model.Penalty
+import io.github.pdesous4.cubestats.core.model.truncateMs
 import kotlin.math.roundToLong
 
 /** A time string parsed into raw ms (penalty NOT included) plus the penalty. */
@@ -11,7 +12,7 @@ private val CLOCK = Regex("""^\d+(:\d+){0,2}(\.\d+)?$""")
 private val DNF = Regex("""^DNF\s*(?:\((.*)\))?$""", RegexOption.IGNORE_CASE)
 
 /**
- * Format ms as "12.34" or "1:02.34", rounded to [decimals] places (2 or 3).
+ * Format ms as "12.34" or "1:02.34", rounded (as WCA does for averages) to [decimals] places (2 or 3).
  * +Infinity → "DNF", null/NaN → "—".
  */
 fun formatTime(ms: Double?, decimals: Int = 2): String {
@@ -28,11 +29,17 @@ fun formatTime(ms: Double?, decimals: Int = 2): String {
 
 fun formatTime(ms: Long, decimals: Int = 2): String = formatTime(ms.toDouble(), decimals)
 
-/** A solve as timers show it: "12.34", "14.34+" (+2 included) or "DNF(12.34)". */
-fun formatSolve(timeMs: Long, penalty: Penalty, decimals: Int = 2): String = when (penalty) {
-    Penalty.OK -> formatTime(timeMs, decimals)
-    Penalty.PLUS2 -> formatTime(timeMs + PLUS_TWO_MS, decimals) + "+"
-    Penalty.DNF -> "DNF(${formatTime(timeMs, decimals)})"
+/**
+ * A single as timers show it: "12.34", "14.34+" (+2 included) or "DNF(12.34)".
+ * Singles are truncated, not rounded (WCA 9f1): 12.349 shows as 12.34.
+ */
+fun formatSolve(timeMs: Long, penalty: Penalty, decimals: Int = 2): String {
+    val t = truncateMs(timeMs, decimals)
+    return when (penalty) {
+        Penalty.OK -> formatTime(t, decimals)
+        Penalty.PLUS2 -> formatTime(t + PLUS_TWO_MS, decimals) + "+"
+        Penalty.DNF -> "DNF(${formatTime(t, decimals)})"
+    }
 }
 
 /** Parse "12.34", "1:02.34" or "1:00:02.5" into ms. Returns null if it isn't a clock time. */

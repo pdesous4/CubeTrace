@@ -5,7 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.KeyEvent
 import io.github.pdesous4.cubestats.core.model.AppSettings
+import io.github.pdesous4.cubestats.core.model.Categories
+import io.github.pdesous4.cubestats.core.model.StatsScope
 import io.github.pdesous4.cubestats.core.scramble.TNoodleScrambler
+import io.github.pdesous4.cubestats.desktop.data.ImportExport
 import io.github.pdesous4.cubestats.desktop.timer.ScrambleQueue
 import io.github.pdesous4.cubestats.desktop.timer.TimerController
 import io.github.pdesous4.cubestats.core.model.SolveMode
@@ -42,6 +45,7 @@ enum class Screen(val label: String, val glyph: String) {
     SOLVES("Solves", "≡"),
     STATS("Stats", "Σ"),
     CHARTS("Charts", "∿"),
+    DATA("Data", "⇅"),
     SETTINGS("Settings", "⚙"),
 }
 
@@ -54,9 +58,40 @@ val EVENTS = listOf(
 
 fun eventName(code: String): String = EVENTS.firstOrNull { it.first == code }?.second ?: code
 
-/** "OH practice · 3x3 One-Handed", or just "3x3" when the name is the event name. */
-fun sessionLabel(s: io.github.pdesous4.cubestats.core.repo.SessionInfo): String =
-    if (s.name == eventName(s.event)) s.name else "${s.name} · ${eventName(s.event)}"
+/**
+ * "OH practice · 3x3 One-Handed", or just "3x3" when the name is the event name.
+ * Training sessions add their category unless the name already says it: "Drills · 3x3 · PLL".
+ */
+fun sessionLabel(s: SessionInfo): String {
+    val parts = mutableListOf(s.name)
+    if (s.name != eventName(s.event)) parts += eventName(s.event)
+    val category = Categories.name(s.category)
+    if (s.category != Categories.FULL && !s.name.contains(category, ignoreCase = true)) parts += category
+    return parts.joinToString(" · ")
+}
+
+/** Sessions pooled with [s] in combined stats: the same event and category. */
+fun sessionGroup(s: SessionInfo, all: List<SessionInfo>): List<SessionInfo> =
+    all.filter { it.event == s.event && it.category == s.category }
+
+/** "All 3x3" for full solves, "All F2L · 3x3" for a training category. */
+fun allLabel(s: SessionInfo): String =
+    if (s.category == Categories.FULL) "All ${eventName(s.event)}" else "All ${Categories.name(s.category)} · ${eventName(s.event)}"
+
+/** What the stats screens cover. */
+data class StatsView(
+    val current: SessionInfo,
+    /** The current session alone, or its whole group when [combined]. */
+    val sessions: List<SessionInfo>,
+    val combined: Boolean,
+    /** Sessions in the current session's group; the "All" option only appears when there are 2 or more. */
+    val groupSize: Int,
+) {
+    val allLabel: String get() = allLabel(current)
+
+    /** Shown under screen titles, e.g. "All 3x3 · 4 sessions". Null for a single session. */
+    val subtitle: String? get() = if (combined) "$allLabel · ${sessions.size} sessions" else null
+}
 
 /** Stats for the current session and mode, computed off the UI thread. */
 data class SessionStats(
@@ -72,6 +107,9 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     var screen by mutableStateOf(Screen.TIMER)
 
     val timer = TimerController(container, ScrambleQueue(TNoodleScrambler(), scope), scope)
+
+    /** Import, export and backups. */
+    val data = ImportExport(container)
 
     /** Window-level key handler: timer keys work only on the timer screen. */
     fun onKey(event: KeyEvent): Boolean = screen == Screen.TIMER && timer.onKey(event)
@@ -109,12 +147,44 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
             .distinctUntilChanged()
             .stateIn(scope, SharingStarted.Eagerly, SolveFilter())
 
+    private fun statsOf(solves: Flow<List<Solve>>): Flow<SessionStats> =
+        combine(solves, statsFilter, settings.map { it.decimals }.distinctUntilChanged()) { all, filter, decimals ->
+            val counted = filter.apply(all)
+            SessionStats(counted, summarize(counted, decimals), solveRows(all, filter, decimals))
+        }.flowOn(Dispatchers.Default)
+
+    /** Stats of the current session alone. The timer always shows these. */
+    val sessionStats: StateFlow<SessionStats?> = statsOf(allSolves).stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** The current session, or (in the "All" scope) every session with its event and category. */
+    val statsView: StateFlow<StatsView?> =
+        combine(currentSession, sessions, settings.map { it.statsScope }.distinctUntilChanged()) { current, list, scopeSetting ->
+            current ?: return@combine null
+            val group = sessionGroup(current, list)
+            val combined = scopeSetting == StatsScope.ALL && group.size > 1
+            StatsView(current, if (combined) group else listOf(current), combined, group.size)
+        }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Session ids when combining, else null (the current session's flows are reused). */
+    private val combinedIds: Flow<List<String>?> =
+        statsView.map { v -> v?.takeIf { it.combined }?.sessions?.map { it.id } }.distinctUntilChanged()
+
+    /** Solves (both modes) the stats screens cover, oldest first. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val scopeSolves: StateFlow<List<Solve>> =
+        combinedIds.flatMapLatest { ids -> ids?.let(container.solves::observeSessions) ?: allSolves }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val scopeRounds: StateFlow<List<CompRound>> =
+        combinedIds.flatMapLatest { ids -> ids?.let(container.rounds::observeSessions) ?: rounds }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Stats for the Stats, Charts and Solves screens: the current session or the combined group. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     val stats: StateFlow<SessionStats?> =
-        combine(allSolves, statsFilter) { all, filter ->
-            val solves = filter.apply(all)
-            SessionStats(solves, summarize(solves), solveRows(all, filter))
-        }
-            .flowOn(Dispatchers.Default)
+        combinedIds.map { it != null }.distinctUntilChanged()
+            .flatMapLatest { combined -> if (combined) statsOf(scopeSolves) else sessionStats }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
     init {
@@ -129,15 +199,27 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
                 container.settings.update { it.copy(currentSessionId = s.id) }
             }
         }
+        // Daily safety net: a JSON backup on launch if the last one is over a day old.
+        scope.launch {
+            if (container.settings.get().autoBackup) {
+                try {
+                    data.backupIfDue()
+                } catch (e: java.io.IOException) {
+                    System.err.println("Automatic backup failed: ${e.message}")
+                }
+            }
+        }
     }
 
     fun selectSession(id: String) = updateSettings { it.copy(currentSessionId = id) }
 
     fun setMode(mode: SolveMode) = updateSettings { it.copy(currentMode = mode) }
 
-    fun createSession(name: String, event: String) {
+    fun setStatsScope(value: StatsScope) = updateSettings { it.copy(statsScope = value) }
+
+    fun createSession(name: String, event: String, category: String = Categories.FULL) {
         scope.launch {
-            val s = container.sessions.create(name.trim().ifEmpty { eventName(event) }, event)
+            val s = container.sessions.create(name.trim().ifEmpty { eventName(event) }, event, Categories.normalize(category))
             container.settings.update { it.copy(currentSessionId = s.id) }
         }
     }
@@ -145,6 +227,10 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     fun renameSession(id: String, name: String) {
         if (name.isBlank()) return
         scope.launch { container.sessions.rename(id, name.trim()) }
+    }
+
+    fun setSessionCategory(id: String, category: String) {
+        scope.launch { container.sessions.setCategory(id, Categories.normalize(category)) }
     }
 
     /** Moves a session up (-1) or down (+1) in the list. */

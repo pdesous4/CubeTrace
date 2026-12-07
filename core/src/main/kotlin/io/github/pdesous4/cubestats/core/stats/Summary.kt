@@ -36,9 +36,12 @@ data class Summary(
 
 val AVERAGE_SIZES = listOf(5, 12, 50, 100, 1000)
 
-/** Compute every summary stat for [solves], which must be in chronological order. */
-fun summarize(solves: List<Solve>): Summary {
-    val values = solves.map { it.effectiveMs }
+/**
+ * Compute every summary stat for [solves], which must be in chronological order.
+ * Singles are truncated to [decimals] places first (see [Solve.countedMs]).
+ */
+fun summarize(solves: List<Solve>, decimals: Int = 2): Summary {
+    val values = solves.map { it.countedMs(decimals) }
     val finite = values.filter { it.isFinite() }
     val mean = if (finite.isEmpty()) null else meanOf(finite)
     val stdDev = if (finite.size > 1 && mean != null) {

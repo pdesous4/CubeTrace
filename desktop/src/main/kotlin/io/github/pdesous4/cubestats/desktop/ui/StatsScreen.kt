@@ -38,13 +38,14 @@ import io.github.pdesous4.cubestats.desktop.AppState
 fun StatsScreen(state: AppState) {
     val settings by state.settings.collectAsState()
     val stats by state.stats.collectAsState()
-    val allSolves by state.allSolves.collectAsState()
-    val rounds by state.rounds.collectAsState()
+    val allSolves by state.scopeSolves.collectAsState()
+    val rounds by state.scopeRounds.collectAsState()
+    val view by state.statsView.collectAsState()
     val decimals = settings.decimals
     val mode = settings.currentMode
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        ScreenTitle("Stats", mode)
+        ScreenTitle("Stats", mode, view?.subtitle)
         val s = stats
         if (s == null || s.summary.count == 0) {
             EmptyState(state, mode)
@@ -64,7 +65,7 @@ fun StatsScreen(state: AppState) {
 }
 
 @Composable
-fun ScreenTitle(title: String, mode: SolveMode) {
+fun ScreenTitle(title: String, mode: SolveMode, scope: String? = null) {
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, style = MaterialTheme.typography.headlineMedium)
         Text(
@@ -72,6 +73,7 @@ fun ScreenTitle(title: String, mode: SolveMode) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 4.dp),
         )
+        scope?.let { Text("· $it", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp)) }
     }
 }
 

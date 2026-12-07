@@ -100,7 +100,7 @@ fun SolvesScreen(state: AppState) {
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenTitle("Solves", mode)
+        ScreenTitle("Solves", mode, state.statsView.collectAsState().value?.subtitle)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(search, { search = it }, placeholder = { Text("Search comments and scrambles") }, singleLine = true, modifier = Modifier.width(300.dp))
             SingleChoiceSegmentedButtonRow {

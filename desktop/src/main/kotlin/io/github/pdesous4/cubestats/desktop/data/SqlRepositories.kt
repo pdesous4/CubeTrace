@@ -42,23 +42,25 @@ class SqlSessionRepository(
     private val q = db.sessionQueries
 
     override fun observeAll(): Flow<List<SessionInfo>> =
-        q.selectAll { id, name, event, sortOrder -> SessionInfo(id, name, event, sortOrder.toInt()) }
+        q.selectAll(::sessionInfo)
             .asFlow().mapToList(io)
 
     override suspend fun get(id: String): SessionInfo? = withContext(io) {
-        q.selectById(id) { i, name, event, sortOrder -> SessionInfo(i, name, event, sortOrder.toInt()) }.executeAsOneOrNull()
+        q.selectById(id, ::sessionInfo).executeAsOneOrNull()
     }
 
-    override suspend fun create(name: String, event: String): SessionInfo = withContext(io) {
+    override suspend fun create(name: String, event: String, category: String): SessionInfo = withContext(io) {
         db.transactionWithResult {
             val order = q.nextSortOrder().executeAsOne()
-            val session = SessionInfo(newId(), name, event, order.toInt())
-            q.insert(session.id, name, event, order, clock())
+            val session = SessionInfo(newId(), name, event, order.toInt(), category)
+            q.insert(session.id, name, event, category, order, clock())
             session
         }
     }
 
     override suspend fun rename(id: String, name: String) = io.exec { q.rename(name, clock(), id) }
+
+    override suspend fun setCategory(id: String, category: String) = io.exec { q.setCategory(category, clock(), id) }
 
     override suspend fun reorder(ids: List<String>) = withContext(io) {
         val now = clock()
@@ -82,6 +84,15 @@ class SqlSolveRepository(
         combine(
             solves.selectBySession(sessionId).asFlow().mapToList(io),
             splits.selectBySession(sessionId).asFlow().mapToList(io),
+        ) { rows, splitRows ->
+            val bySolve = splitRows.groupBy({ it.solve_id }, { it.toModel() })
+            rows.map { it.toModel(bySolve[it.id].orEmpty()) }
+        }
+
+    override fun observeSessions(sessionIds: List<String>): Flow<List<Solve>> =
+        combine(
+            solves.selectBySessions(sessionIds).asFlow().mapToList(io),
+            splits.selectBySessions(sessionIds).asFlow().mapToList(io),
         ) { rows, splitRows ->
             val bySolve = splitRows.groupBy({ it.solve_id }, { it.toModel() })
             rows.map { it.toModel(bySolve[it.id].orEmpty()) }
@@ -138,6 +149,9 @@ class SqlCompRoundRepository(
 
     override fun observeSession(sessionId: String): Flow<List<CompRound>> =
         q.selectBySession(sessionId).asFlow().mapToList(io).map { rows -> rows.map { it.toModel() } }
+
+    override fun observeSessions(sessionIds: List<String>): Flow<List<CompRound>> =
+        q.selectBySessions(sessionIds).asFlow().mapToList(io).map { rows -> rows.map { it.toModel() } }
 
     override suspend fun openRound(sessionId: String): CompRound? = withContext(io) {
         q.selectOpen(sessionId).executeAsOneOrNull()?.toModel()
@@ -200,6 +214,9 @@ private fun SolveRow.toModel(splits: List<Split>) = Solve(
     mode = SolveMode.valueOf(mode),
     roundId = round_id,
 )
+
+private fun sessionInfo(id: String, name: String, event: String, sortOrder: Long, category: String) =
+    SessionInfo(id, name, event, sortOrder.toInt(), category)
 
 private fun SplitRow.toModel() = Split(phase, offset_ms, SplitSource.valueOf(source), edited != 0L)
 

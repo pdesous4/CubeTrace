@@ -149,3 +149,23 @@ class SolveFilterTest {
         assertEquals(listOf(1L), SolveFilter(hours = 6..11, zone = zone).apply(solves).map { it.timeMs })
     }
 }
+
+class WcaTruncationTest {
+    private fun ms(vararg t: Long) = t.map { Solve(timeMs = it) }
+
+    @Test fun `singles are truncated to hundredths before stats, as WCA and csTimer do`() {
+        val sum = summarize(ms(4_249, 4_241, 4_235))
+        assertEquals(4_236.666, sum.mean!!, 0.001) // (4240 + 4240 + 4230) / 3; raw would be 4241.67
+        assertEquals(4_230.0, sum.best)
+        val ao5 = summarize(ms(10_009, 11_019, 12_029, 13_039, 14_049)).average("ao5")!!.current
+        assertEquals(12_020.0, ao5) // mean of 11.01, 12.02, 13.03 (raw would be 12.029)
+        assertEquals(10_009.0, summarize(ms(10_009), decimals = 3).best, "0.001 s precision keeps milliseconds")
+    }
+
+    @Test fun `singles display truncated, averages rounded`() {
+        assertEquals("12.34", io.github.pdesous4.cubestats.core.time.formatSolve(12_349, Penalty.OK))
+        assertEquals("14.34+", io.github.pdesous4.cubestats.core.time.formatSolve(12_349, Penalty.PLUS2))
+        assertEquals("12.349", io.github.pdesous4.cubestats.core.time.formatSolve(12_349, Penalty.OK, 3))
+        assertEquals("12.35", io.github.pdesous4.cubestats.core.time.formatTime(12_346.7))
+    }
+}

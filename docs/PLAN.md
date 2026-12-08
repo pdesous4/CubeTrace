@@ -153,7 +153,7 @@ Idle ─press─▶ Holding ─(held ≥ armDelay)─▶ Armed(green) ─release
 - In the solve list, retries show with a ↻ marker.
 
 ### 5.5 Sessions and solve management
-- Create, rename, reorder and delete sessions. Each session has an event. Each session also has a category: `Full solve` or training (Cross, F2L, Last slot, Last layer, OLL, PLL, BLD memo/execution, or a custom name). Stats screens can show the session alone or "All <event>", which combines every session with the same event and category, so training times never count toward full-solve stats. The timer always records into the current session.
+- Create, rename, reorder and delete sessions. Each session has an event. Each session also has a category: `Full solve` or training (Cross, Cross+F2L, F2L, Last slot, Last layer, OLL, PLL, BLD memo/execution, or a custom name). **F2L means the four pairs only** (the cross is not timed), matching csTimer's F2L training scrambles and CFOP splits; Cross+F2L (start to end of F2L) is its own category. Stats screens can show the session alone or "All <event>", which combines every session with the same event and category, so training times never count toward full-solve stats. The timer always records into the current session.
 - Edit a solve's penalty, comment and cube after the fact.
 - Delete with undo (soft delete); "delete last solve" hotkey.
 - Gear: tag solves with the cube used, with a default cube per session.
@@ -185,7 +185,7 @@ Style rules from the design notes:
 | Session/cube compare | Small multiples, never overlaid on a dual axis |
 
 ### 5.8 Import and export
-- **Import:** csTimer JSON and CSV, then Twisty Timer and generic CSV. Flow: choose file → preview the sessions found → choose which to import → map to existing or new sessions. Dedupe on `import_key` (date + time + scramble).
+- **Import:** csTimer JSON and CSV, then Twisty Timer and generic CSV. Flow: choose file → preview the sessions found → choose which to import → map to existing or new sessions. Dedupe on `import_key` (date + time + scramble). An optional **auto-detect** suggests each session's category (§5.14).
 - **Export:** CubeTrace JSON (lossless, including splits and moves) and CSV. Possibly a csTimer-compatible export later.
 - Export doubles as backup, with an optional automatic backup on exit.
 
@@ -250,6 +250,35 @@ Tiers, from easiest to hardest:
 ### 5.13 Settings
 Arm delay, inspection on/off (practice; comp always on), cue sounds, timer precision, distraction-free mode (separately for practice and comp), include retries in stats (default off), theme, keyboard shortcuts, split keywords, audio device, default cube.
 
+### 5.14 Import category auto-detect (decided 2026-12-08)
+Guesses whether an imported session is full solves or training, so it lands in the right category without manual tagging.
+
+**Times only.** Many people (Patrick included) practise cross, F2L and last layer on *regular* scrambles, so the scramble says nothing about the category. Training scrambles (cross or F2L already solved) are not used as a signal; csTimer sessions that record a training `scrType` are already categorised by the importer.
+
+**Categories detected:** Full, Cross, Cross+F2L, F2L (pairs only), LL, OLL, PLL. Others (Last slot, BLD, custom) are never guessed.
+
+**References, best first:**
+1. **The user's own practice in CubeTrace.** Each category with enough solves gets a per-user distribution (median and spread of the times). The imported session gets the closest category: a small statistical classifier fitted to that user, so it works at any skill level and with any timing style.
+2. **Full solves only (fallback).** Expected ratios of the user's full average: cross about 10–20%, cross+F2L about 60–70%, full 100%. F2L-only, LL, OLL and PLL need real practice data (step 1); with ratios alone they are not guessed.
+3. **Session name** as a hint ("f2l", "cross", "pll", ...): raises confidence and breaks ties.
+
+**Improvement over time:** the full-average reference comes from solves near the imported session's dates when that data exists (a 2023 import is compared with the 2023 average, not today's).
+
+**Thresholds:** the imported session needs ≥ 25 solves; the full reference needs ≥ 50 full solves; a training category needs ≥ 25 solves to be a reference. Below these, or at low confidence, the result is **Unsure**.
+
+**Ties:** when the two best categories are close, show both (e.g. "OLL or PLL": their times overlap almost completely for most people; F2L and LL can overlap too) and let the user pick. Never assign silently.
+
+**Import preview UX:** an "Auto-detect" option fills each session's category with the suggestion, a confidence badge and a short reason ("median 9.8 s ≈ 64% of your full average"). Every suggestion can be changed before importing.
+
+**Calibration wizard** (Data screen; offered from the import preview when references are missing):
+- A checklist: the user picks the categories they practise. Full is always required (it is the fallback reference).
+- 25 solves per chosen category in the normal timer with regular scrambles, saved into training sessions of that category, so the practice data is kept.
+- Each step explains what to time (e.g. LL/OLL/PLL: solve F2L untimed, then time the last layer).
+
+**Code:** `core/detect` is pure Kotlin. Input: session times, dates and name, plus reference data. Output: a category (or a tie, or Unsure), a confidence and a reason. Unit-tested with synthetic sessions. Desktop: preview integration and the wizard.
+
+**Later:** store each confirmed or corrected suggestion as a labelled example (locally). Once there are enough real labels, train a proper classifier on them to replace the hand-built one.
+
 ---
 
 ## 6. Roadmap
@@ -294,6 +323,13 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 ### Phase 4: Import and export (MVP 5)
 - [x] csTimer import flow with preview and dedupe; Twisty Timer import.
 - [x] JSON and CSV export; automatic backup.
+
+### Phase 4b: Import category auto-detect (§5.14)
+- [x] Add the Cross+F2L category; F2L = pairs only in names and docs.
+- [x] `core/detect`: per-user references (practice sessions, else full-average ratios by date), name hints, thresholds, ties/Unsure, confidence + reason. Tests.
+- [ ] Import preview: Auto-detect option, confidence badge, reason, editable.
+- [ ] Calibration wizard: category checklist, 25 solves per step, saved as training sessions.
+- [ ] Later: store confirmed/corrected suggestions as labels; train a classifier once there are enough.
 
 ### Phase 5: Splits (MVP 6)
 - [ ] Manual splits; per-phase stats and chart.

@@ -13,6 +13,10 @@ data class Category(val key: String, val name: String)
  */
 object Categories {
     const val FULL = "full"
+    const val CROSS_F2L = "cross-f2l"
+
+    /** Other spellings of "Cross+F2L" ("cross + f2l", "CF2L", ...), compared without spaces. */
+    private val CROSS_F2L_ALIASES = setOf("cross+f2l", "cross&f2l", "crossf2l", "cf2l", "cross-f2l")
 
     /** Longest custom category name. */
     const val MAX_NAME = 40
@@ -20,6 +24,9 @@ object Categories {
     val BUILT_IN = listOf(
         Category(FULL, "Full solve"),
         Category("cross", "Cross"),
+        // Start to end of F2L. Plain "F2L" is the four pairs only (cross untimed), as csTimer's
+        // F2L training scrambles and CFOP splits use it.
+        Category(CROSS_F2L, "Cross+F2L"),
         Category("f2l", "F2L"),
         Category("ls", "Last slot"),
         Category("ll", "Last layer"),
@@ -40,6 +47,7 @@ object Categories {
     fun normalize(input: String?): String {
         val s = input?.trim()?.take(MAX_NAME).orEmpty()
         if (s.isEmpty()) return FULL
+        if (s.lowercase().filterNot(Char::isWhitespace) in CROSS_F2L_ALIASES) return CROSS_F2L
         return BUILT_IN.firstOrNull { it.key.equals(s, ignoreCase = true) || it.name.equals(s, ignoreCase = true) }?.key ?: s
     }
 }

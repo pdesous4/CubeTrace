@@ -1,5 +1,7 @@
 package io.github.pdesous4.cubetrace.core.detect
 
+import io.github.pdesous4.cubetrace.core.cube.ScrambleKind
+import io.github.pdesous4.cubetrace.core.cube.classifyScramble
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.Session
 import io.github.pdesous4.cubetrace.core.model.Solve
@@ -10,7 +12,7 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** A category and how likely it is, given the session's times and name. */
+/** A category and how likely it is, given the session's scrambles, times and name. */
 data class Candidate(val category: String, val probability: Double)
 
 /** What [CategoryDetector] thinks an imported session is. [candidates] are ranked, best first. */
@@ -25,7 +27,7 @@ sealed interface Detection {
         override val candidates: List<Candidate>,
     ) : Detection
 
-    /** Two categories fit about equally (OLL vs PLL is the usual one); the user picks. */
+    /** Two categories fit about equally (e.g. OLL vs LL without practice data); the user picks. */
     data class Tie(
         val first: String,
         val second: String,
@@ -40,19 +42,23 @@ sealed interface Detection {
 }
 
 /**
- * Guesses an imported session's category from its times alone (plan §5.14). Scrambles are not
- * used: people often practise cross, F2L or last layer on regular scrambles.
+ * Guesses an imported 3x3 session's category (plan §5.14).
  *
- * [references] are the user's own sessions of the same event, with their categories. Each
- * detectable category gets an expected median time for the imported session:
- * - a training category with enough practice solves: its median, scaled by how the user's
- *   full-solve median changed between the practice and the imported solves;
- * - otherwise cross and cross+F2L fall back to fixed ratios of the full-solve median;
+ * **Scrambles first.** Practising F2L pairs or the last layer means training scrambles: nobody
+ * solves up to that step untimed and then starts the timer. Each scramble is applied to a
+ * virtual cube ([classifyScramble]); when most of them leave the cross solved it is F2L, F2L
+ * solved is PLL (last layer oriented) or OLL/LL (told apart by times when there is practice
+ * data for them).
+ *
+ * **Then times**, for regular scrambles or none: full, cross or cross+F2L. [references] are
+ * the user's own sessions of the same event. Each of the three gets an expected median:
+ * - a category with enough practice solves: its median, scaled by how the user's full-solve
+ *   median changed between the practice and the imported solves;
+ * - otherwise cross and cross+F2L use fixed ratios of the full-solve median;
  * - full: the full-solve median from solves near the imported session's dates.
- *
- * The session's median is compared with each expectation in log space (a Gaussian per
- * category), a name like "PLL drills" raises that category's prior, and the result is a
- * category, a tie between two, or Unsure. It never guesses below the thresholds.
+ * The session's median is compared with each in log space (a Gaussian per category), a name
+ * like "Cross+F2L" raises that category's prior, and the result is a category, a tie between
+ * two, or Unsure. It never guesses below the thresholds.
  */
 class CategoryDetector(references: List<Session>) {
 
@@ -65,28 +71,68 @@ class CategoryDetector(references: List<Session>) {
 
     private val hasFull = full.size >= MIN_FULL_SOLVES
 
-    /** True when there is enough reference data to detect anything. */
-    val canDetect: Boolean get() = hasFull || practice.isNotEmpty()
+    /**
+     * True when there is enough reference data to judge sessions by their times. Sessions with
+     * training scrambles are detected without it.
+     */
+    val canDetectByTimes: Boolean get() = hasFull || TIME_CATEGORIES.any { it in practice }
 
     fun detect(session: Session): Detection {
         val pts = points(session.solves)
         if (pts.size < MIN_SESSION_SOLVES) {
             return Detection.Unsure("Only ${pts.size} timed solves; auto-detect needs at least $MIN_SESSION_SOLVES.")
         }
-        if (!canDetect) {
-            return Detection.Unsure(
-                "Not enough of your own data yet: needs $MIN_FULL_SOLVES full solves or " +
-                    "$MIN_TRAINING_SOLVES solves of a training category. Calibration can collect them.",
-            )
+        val vote = scrambleVote(session.solves)
+        if (vote == null) return byTimes(pts, session.name) // no (readable) scrambles
+        val of = "${vote.count} of ${vote.parsed} scrambles"
+        return when (vote.kind) {
+            ScrambleKind.PLL -> certain("pll", vote, "$of leave F2L solved and the last layer oriented: PLL practice.")
+            ScrambleKind.F2L -> certain("f2l", vote, "$of leave the cross solved: F2L practice.")
+            ScrambleKind.LAST_LAYER -> lastLayer(pts, session.name, "$of leave F2L solved")
+            ScrambleKind.REGULAR -> byTimes(pts, session.name)
+            null -> Detection.Unsure("The scrambles are a mix of regular and training scrambles.")
         }
+    }
 
+    private fun certain(category: String, vote: Vote, reason: String) =
+        Detection.Detected(category, vote.share, reason, listOf(Candidate(category, 1.0)))
+
+    /** F2L-solved scrambles: OLL or full LL. Only practice data can tell them apart. */
+    private fun lastLayer(pts: List<Point>, name: String, scrambles: String): Detection {
+        val tie = Detection.Tie(
+            "ll", "oll",
+            "$scrambles: last layer practice. Without OLL or LL practice data, times can't tell OLL from a full LL.",
+            listOf(Candidate("ll", 0.5), Candidate("oll", 0.5)),
+        )
+        val d = score(pts, name, LL_CATEGORIES)
+        if (d is Detection.Detected) return d.copy(reason = "$scrambles; ${d.reason.replaceFirstChar(Char::lowercase)}")
+        // Times can't decide; a name like "OLL drills" can.
+        val named = nameHints(name).intersect(LL_CATEGORIES.toSet()).singleOrNull() ?: return tie
+        val p = NAME_HINT_WEIGHT / (NAME_HINT_WEIGHT + 1)
+        val other = LL_CATEGORIES.first { it != named }
+        return Detection.Detected(
+            named, p,
+            "$scrambles: last layer practice; the name says ${Categories.name(named)}.",
+            listOf(Candidate(named, p), Candidate(other, 1 - p)),
+        )
+    }
+
+    private fun byTimes(pts: List<Point>, name: String): Detection =
+        score(pts, name, TIME_CATEGORIES) ?: Detection.Unsure(
+            "Not enough of your own data yet: needs $MIN_FULL_SOLVES full solves or " +
+                "$MIN_TRAINING_SOLVES solves of cross or cross+F2L. Calibration can collect them.",
+        )
+
+    /** Scores [pts] against the expected medians of [categories]; null when none has a reference. */
+    private fun score(pts: List<Point>, name: String, categories: List<String>): Detection? {
         val median = median(pts.map { it.ms })
         val logMedian = ln(median)
         // Standard error of a median ≈ 1.2533·σ/√n, here in log space.
         val sampling = 1.5708 * sq(logSpread(pts)) / pts.size
         val fullNow = fullMedianNear(midDate(pts))
-        val expectations = expectations(fullNow)
-        val hints = nameHints(session.name)
+        val expectations = categories.mapNotNull { expectation(it, fullNow) }
+        if (expectations.isEmpty()) return null
+        val hints = nameHints(name)
 
         val scored = expectations.map { e ->
             val sigma = sqrt(sq(e.sigma) + sampling)
@@ -119,9 +165,9 @@ class CategoryDetector(references: List<Session>) {
         }
     }
 
-    private fun expectations(fullNow: Double?): List<Expectation> = DETECTABLE.mapNotNull { c ->
+    private fun expectation(c: String, fullNow: Double?): Expectation? {
         val ref = practice[c]
-        when {
+        return when {
             c == Categories.FULL -> fullNow?.let { Expectation(c, ln(it), BASE_SIGMA, Basis.FULL) }
             ref != null -> {
                 val refMedian = median(ref.map { it.ms })
@@ -154,6 +200,11 @@ class CategoryDetector(references: List<Session>) {
 
     private data class Point(val ms: Double, val at: Long?)
 
+    /** The kind most scrambles share ([kind] null = a mix), out of [parsed] readable ones. */
+    private data class Vote(val kind: ScrambleKind?, val count: Int, val parsed: Int) {
+        val share: Double get() = count.toDouble() / parsed
+    }
+
     private enum class Basis { FULL, PRACTICE, RATIO }
 
     private data class Expectation(val category: String, val logMedian: Double, val sigma: Double, val basis: Basis) {
@@ -177,9 +228,20 @@ class CategoryDetector(references: List<Session>) {
         /** The categories auto-detect can suggest. Last slot, BLD and custom ones are never guessed. */
         val DETECTABLE = listOf(Categories.FULL, "cross", Categories.CROSS_F2L, "f2l", "ll", "oll", "pll")
 
+        /** Told apart by times on regular scrambles. */
+        val TIME_CATEGORIES = listOf(Categories.FULL, "cross", Categories.CROSS_F2L)
+
+        /** Told apart by times on F2L-solved scrambles. */
+        val LL_CATEGORIES = listOf("oll", "ll")
+
         const val MIN_SESSION_SOLVES = 25
         const val MIN_FULL_SOLVES = 50
         const val MIN_TRAINING_SOLVES = 25
+
+        /** Readable scrambles needed before they decide anything; fewer means times only. */
+        const val MIN_SCRAMBLES = 10
+        /** Share of readable scrambles that must agree on a kind; below it the session is a mix. */
+        const val SCRAMBLE_MAJORITY = 0.8
 
         /** Probability needed to suggest one category. */
         const val CONFIDENT = 0.75
@@ -213,6 +275,29 @@ class CategoryDetector(references: List<Session>) {
             val hits = NAME_PATTERNS.filter { (_, re) -> re.containsMatchIn(name) }.map { it.first }.toMutableSet()
             if (Categories.CROSS_F2L in hits) hits -= setOf("cross", "f2l")
             return hits
+        }
+
+        /**
+         * The scramble kind at least [SCRAMBLE_MAJORITY] of the readable scrambles share, or a
+         * Vote with a null kind for a mix. PLL scrambles also count as last layer, so an OLL
+         * session with the odd already-oriented case is still last layer. Null when fewer than
+         * [MIN_SCRAMBLES] are readable.
+         */
+        private fun scrambleVote(solves: List<Solve>): Vote? {
+            val kinds = solves.mapNotNull { classifyScramble(it.scramble) }
+            if (kinds.size < MIN_SCRAMBLES) return null
+            val count = kinds.groupingBy { it }.eachCount()
+            fun n(k: ScrambleKind) = count[k] ?: 0
+            val pll = n(ScrambleKind.PLL)
+            val ll = n(ScrambleKind.LAST_LAYER) + pll
+            val need = SCRAMBLE_MAJORITY * kinds.size
+            return when {
+                pll >= need -> Vote(ScrambleKind.PLL, pll, kinds.size)
+                ll >= need -> Vote(ScrambleKind.LAST_LAYER, ll, kinds.size)
+                n(ScrambleKind.F2L) >= need -> Vote(ScrambleKind.F2L, n(ScrambleKind.F2L), kinds.size)
+                n(ScrambleKind.REGULAR) >= need -> Vote(ScrambleKind.REGULAR, n(ScrambleKind.REGULAR), kinds.size)
+                else -> Vote(null, 0, kinds.size)
+            }
         }
 
         private fun points(solves: List<Solve>) = solves.filter { !it.isDnf }.map { Point(it.effectiveMs, it.solvedAt) }

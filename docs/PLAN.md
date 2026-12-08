@@ -253,29 +253,36 @@ Arm delay, inspection on/off (practice; comp always on), cue sounds, timer preci
 ### 5.14 Import category auto-detect (decided 2026-12-08)
 Guesses whether an imported session is full solves or training, so it lands in the right category without manual tagging.
 
-**Times only.** Many people (Patrick included) practise cross, F2L and last layer on *regular* scrambles, so the scramble says nothing about the category. Training scrambles (cross or F2L already solved) are not used as a signal; csTimer sessions that record a training `scrType` are already categorised by the importer.
+**Categories detected:** Full, Cross, Cross+F2L, F2L (pairs only), LL, OLL, PLL. Others (Last slot, BLD, custom) are never guessed. csTimer sessions that record a training `scrType` are already categorised by the importer.
 
-**Categories detected:** Full, Cross, Cross+F2L, F2L (pairs only), LL, OLL, PLL. Others (Last slot, BLD, custom) are never guessed.
+**Scrambles first (revised 2026-12-08).** Practising F2L pairs or the last layer means training scrambles: nobody solves up to that step untimed and then starts the timer. Each scramble is applied to a virtual 3x3 (`core/cube/Cube3`), checking all six faces:
+- cross solved, F2L not → **F2L**;
+- F2L solved and the last layer oriented → **PLL**;
+- F2L solved, last layer not oriented → **OLL or LL**: told apart by times when there is OLL/LL practice data, else by the name, else a tie.
 
-**References, best first:**
+At least 80% of the readable scrambles (≥ 10) must agree; otherwise the session is a mix and Unsure. Scramble results need no reference data.
+
+**Then times**, for regular scrambles or none (cross and cross+F2L are practised on regular scrambles): **Full, Cross or Cross+F2L** only. Times never guess F2L, LL, OLL or PLL.
+
+**References for times, best first:**
 1. **The user's own practice in CubeTrace.** Each category with enough solves gets a per-user distribution (median and spread of the times). The imported session gets the closest category: a small statistical classifier fitted to that user, so it works at any skill level and with any timing style.
-2. **Full solves only (fallback).** Expected ratios of the user's full average: cross about 10–20%, cross+F2L about 60–70%, full 100%. F2L-only, LL, OLL and PLL need real practice data (step 1); with ratios alone they are not guessed.
+2. **Full solves only (fallback).** Expected ratios of the user's full average: cross about 10–20%, cross+F2L about 60–70%, full 100%.
 3. **Session name** as a hint ("f2l", "cross", "pll", ...): raises confidence and breaks ties.
 
 **Improvement over time:** the full-average reference comes from solves near the imported session's dates when that data exists (a 2023 import is compared with the 2023 average, not today's).
 
 **Thresholds:** the imported session needs ≥ 25 solves; the full reference needs ≥ 50 full solves; a training category needs ≥ 25 solves to be a reference. Below these, or at low confidence, the result is **Unsure**.
 
-**Ties:** when the two best categories are close, show both (e.g. "OLL or PLL": their times overlap almost completely for most people; F2L and LL can overlap too) and let the user pick. Never assign silently.
+**Ties:** when the two best categories are close, show both (e.g. "OLL or LL" on last layer scrambles without practice data) and let the user pick. Never assign silently.
 
 **Import preview UX:** an "Auto-detect" option fills each session's category with the suggestion, a confidence badge and a short reason ("median 9.8 s ≈ 64% of your full average"). Every suggestion can be changed before importing.
 
 **Calibration wizard** (Data screen; offered from the import preview when references are missing):
 - A checklist: the user picks the categories they practise. Full is always required (it is the fallback reference).
 - 25 solves per chosen category in the normal timer with regular scrambles, saved into training sessions of that category, so the practice data is kept.
-- Each step explains what to time (e.g. LL/OLL/PLL: solve F2L untimed, then time the last layer).
+- Full, cross and cross+F2L steps use regular scrambles. F2L and PLL need no calibration (the scramble decides). OLL and LL steps need last layer training scrambles, which TNoodle doesn't make: generate them by applying random OLL/PLL algorithms to a solved cube (not random-state, fine for calibration).
 
-**Code:** `core/detect` is pure Kotlin. Input: session times, dates and name, plus reference data. Output: a category (or a tie, or Unsure), a confidence and a reason. Unit-tested with synthetic sessions. Desktop: preview integration and the wizard.
+**Code:** `core/cube/Cube3` (sticker model, reused later by 3D and smart cubes) and `core/detect`, both pure Kotlin. Input: session scrambles, times, dates and name, plus reference data. Output: a category (or a tie, or Unsure), a confidence and a reason. Unit-tested with synthetic sessions. Desktop: preview integration and the wizard.
 
 **Later:** store each confirmed or corrected suggestion as a labelled example (locally). Once there are enough real labels, train a proper classifier on them to replace the hand-built one.
 
@@ -326,7 +333,8 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 
 ### Phase 4b: Import category auto-detect (§5.14)
 - [x] Add the Cross+F2L category; F2L = pairs only in names and docs.
-- [x] `core/detect`: per-user references (practice sessions, else full-average ratios by date), name hints, thresholds, ties/Unsure, confidence + reason. Tests.
+- [x] `core/cube/Cube3` virtual 3x3 + scramble classification (F2L / LL / PLL / regular).
+- [x] `core/detect`: training scrambles first, then times for full / cross / cross+F2L; per-user references (practice sessions, else full-average ratios by date), name hints, thresholds, ties/Unsure, confidence + reason. Tests.
 - [ ] Import preview: Auto-detect option, confidence badge, reason, editable.
 - [ ] Calibration wizard: category checklist, 25 solves per step, saved as training sessions.
 - [ ] Later: store confirmed/corrected suggestions as labels; train a classifier once there are enough.

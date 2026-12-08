@@ -1,6 +1,9 @@
 package io.github.pdesous4.cubetrace.desktop.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.pdesous4.cubetrace.core.model.COMP_ROUND_SIZE
+import io.github.pdesous4.cubetrace.core.model.CompRound
 import io.github.pdesous4.cubetrace.core.model.CompRoundWithSolves
 import io.github.pdesous4.cubetrace.core.model.ModeRules
 import io.github.pdesous4.cubetrace.core.model.Penalty
@@ -87,7 +91,7 @@ fun TimerScreen(state: AppState) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     TimeDisplay(timer, settings.decimals, settings.hideTime(mode))
                     if (!active) {
-                        SolveActions(timer, mode)
+                        SolveActions(timer, mode, rounds)
                         if (timer.lastSolve == null && timer.deleted == null) {
                             Text(
                                 if (ModeRules.inspectionEnabled(mode, settings.practiceInspection))
@@ -166,7 +170,7 @@ private fun TimeDisplay(timer: TimerController, decimals: Int, hideRunning: Bool
 }
 
 @Composable
-private fun SolveActions(timer: TimerController, mode: SolveMode) {
+private fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<CompRound>) {
     var commenting by remember { mutableStateOf(false) }
     val last = timer.lastSolve
     val deleted = timer.deleted
@@ -189,7 +193,7 @@ private fun SolveActions(timer: TimerController, mode: SolveMode) {
             }
         }
         OutlinedButton(onClick = { commenting = true }) { Text(if (last.comment.isBlank()) "Comment" else "Edit comment") }
-        if (ModeRules.canDelete(last)) OutlinedButton(onClick = timer::deleteLast) { Text("Delete  ^Del") }
+        if (ModeRules.canDelete(last, rounds)) OutlinedButton(onClick = timer::deleteLast) { Text("Delete  ^Del") }
         if (ModeRules.canRetry(mode)) OutlinedButton(onClick = timer::retryLast) { Text("Retry  ^R") }
     }
     if (last.comment.isNotBlank()) Text("“${last.comment}”", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -235,16 +239,20 @@ private fun PracticePanel(summary: Summary?, solves: List<Solve>, decimals: Int)
         val row = summary.average(label) ?: continue
         if (row.size > summary.count) continue
         Row {
-            Text(label, Modifier.weight(1f))
+            Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Value(formatTime(row.current, decimals))
-            Value(formatTime(row.best, decimals))
+            Value(formatTime(row.best, decimals), MaterialTheme.colorScheme.primary)
         }
     }
     HorizontalDivider()
     Text("Recent", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    solves.takeLast(8).asReversed().forEachIndexed { i, s ->
-        Row {
-            Text("${solves.size - i}.", Modifier.width(48.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    solves.takeLast(10).asReversed().forEachIndexed { i, s ->
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                .background(if (i == 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        ) {
+            Text("${solves.size - i}", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = FontFamily.Monospace)
             Text(formatSolve(s.timeMs, s.penalty, decimals) + if (s.isRetry) "  ↻" else "", fontFamily = FontFamily.Monospace)
         }
     }
@@ -304,6 +312,6 @@ private fun Header(text: String) {
 }
 
 @Composable
-private fun Value(text: String) {
-    Text(text, Modifier.width(72.dp), fontFamily = FontFamily.Monospace, textAlign = TextAlign.End)
+private fun Value(text: String, color: Color = Color.Unspecified) {
+    Text(text, Modifier.width(72.dp), fontFamily = FontFamily.Monospace, textAlign = TextAlign.End, color = color)
 }

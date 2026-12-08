@@ -206,12 +206,19 @@ class TimerController(
         }
     }
 
-    /** Deletes the last solve (practice only). */
+    /**
+     * Deletes the last solve. A comp solve frees its slot in the round (the
+     * repository refuses one whose round was abandoned, see ModeRules.canDelete).
+     */
     fun deleteLast() {
         val solve = lastSolve ?: return
-        if (!isIdle() || !ModeRules.canDelete(solve)) return
+        if (!isIdle()) return
         scope.launch {
-            container.solves.delete(solve.id)
+            try {
+                container.solves.delete(solve.id)
+            } catch (_: IllegalStateException) {
+                return@launch
+            }
             deleted = solve
             lastSolve = null
         }

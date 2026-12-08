@@ -63,6 +63,7 @@ class ScreenshotTest {
         shot("stats", Screen.STATS)
         shot("solves", Screen.SOLVES)
         shot("charts", Screen.CHARTS, hoverAt = Offset(1180f, 600f))
+        shot("journal", Screen.JOURNAL)
         withContext(Dispatchers.Main) { scene.close() }
         scope.cancel()
     }

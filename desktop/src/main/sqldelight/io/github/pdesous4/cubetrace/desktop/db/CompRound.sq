@@ -37,5 +37,12 @@ VALUES (:id, :sessionId, :event, :now, :now, :now);
 complete:
 UPDATE comp_round SET completed_at = :now, updated_at = :now WHERE id = :id;
 
+-- A finished round that lost a solve is open again.
+reopen:
+UPDATE comp_round SET completed_at = NULL, updated_at = :now WHERE id = :id AND completed_at IS NOT NULL;
+
+selectById:
+SELECT * FROM comp_round WHERE id = ?;
+
 abandon:
 UPDATE comp_round SET abandoned_at = :now, updated_at = :now WHERE id = :id;

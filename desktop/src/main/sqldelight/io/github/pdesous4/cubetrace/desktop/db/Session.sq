@@ -34,6 +34,9 @@ UPDATE session SET name = :name, updated_at = :now WHERE id = :id;
 setCategory:
 UPDATE session SET category = :category, updated_at = :now WHERE id = :id;
 
+setEvent:
+UPDATE session SET event = :event, updated_at = :now WHERE id = :id;
+
 setSortOrder:
 UPDATE session SET sort_order = :sortOrder, updated_at = :now WHERE id = :id;
 

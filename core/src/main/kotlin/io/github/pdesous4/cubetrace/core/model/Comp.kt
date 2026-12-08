@@ -9,8 +9,19 @@ const val COMP_ROUND_SIZE = 5
 object ModeRules {
     fun canRetry(mode: SolveMode): Boolean = mode == SolveMode.PRACTICE
 
-    /** Comp solves can get +2/DNF but are never deleted, as in a real competition. */
-    fun canDelete(solve: Solve): Boolean = solve.mode == SolveMode.PRACTICE
+    /**
+     * Practice solves can always be deleted. A comp solve only while its round is
+     * the current one: the session's newest round, open or just finished, and not
+     * abandoned (e.g. to drop a mis-start). Once the next round starts, earlier
+     * rounds are locked. [rounds] are the solve's session rounds, oldest first;
+     * rounds of other sessions are ignored.
+     */
+    fun canDelete(solve: Solve, rounds: List<CompRound>): Boolean {
+        if (solve.mode == SolveMode.PRACTICE) return true
+        val round = rounds.firstOrNull { it.id == solve.roundId } ?: return false
+        val newest = rounds.lastOrNull { it.sessionId == round.sessionId }
+        return newest?.id == round.id && round.abandonedAt == null
+    }
 
     /** Comp always uses inspection; practice follows the user's setting. */
     fun inspectionEnabled(mode: SolveMode, practiceInspection: Boolean): Boolean =

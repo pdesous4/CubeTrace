@@ -1,28 +1,32 @@
 package io.github.pdesous4.cubetrace.desktop.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
-import androidx.compose.ui.focus.onFocusChanged
-import io.github.pdesous4.cubetrace.core.repo.SessionInfo
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -30,25 +34,34 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.DisposableEffect
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.SolveMode
-import io.github.pdesous4.cubetrace.core.model.StatsScope
+import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.desktop.AppState
 import io.github.pdesous4.cubetrace.desktop.EVENTS
 import io.github.pdesous4.cubetrace.desktop.Screen
+import io.github.pdesous4.cubetrace.desktop.allLabel
 import io.github.pdesous4.cubetrace.desktop.eventName
-import io.github.pdesous4.cubetrace.desktop.sessionLabel
 
 @Composable
 fun AppShell(state: AppState) {
@@ -57,27 +70,21 @@ fun AppShell(state: AppState) {
 
     CubeTraceTheme(settings.theme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Row(Modifier.fillMaxSize()) {
-                NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                    Spacer(Modifier.padding(top = 8.dp))
-                    Screen.entries.forEach { s ->
-                        NavigationRailItem(
-                            selected = screen == s,
-                            onClick = { state.timer.cancel(); state.screen = s },
-                            icon = { Text(s.glyph, style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(s.label) },
-                        )
+            Column(Modifier.fillMaxSize()) {
+                TopBar(state)
+                HorizontalDivider()
+                Row(Modifier.fillMaxSize()) {
+                    if (screen != Screen.SETTINGS) {
+                        SessionSidebar(state)
+                        VerticalDivider()
                     }
-                }
-                Column(Modifier.fillMaxSize()) {
-                    TopBar(state)
-                    HorizontalDivider()
-                    Box(Modifier.fillMaxSize().padding(24.dp)) {
+                    Box(Modifier.weight(1f).fillMaxHeight().padding(24.dp)) {
                         when (screen) {
                             Screen.TIMER -> TimerScreen(state)
                             Screen.SOLVES -> SolvesScreen(state)
                             Screen.STATS -> StatsScreen(state)
                             Screen.CHARTS -> ChartsScreen(state)
+                            Screen.JOURNAL -> JournalScreen(state)
                             Screen.DATA -> DataScreen(state)
                             Screen.SETTINGS -> SettingsScreen(settings, state::updateSettings, onAddSample = { state.addSampleSession(); state.screen = Screen.STATS })
                         }
@@ -88,32 +95,23 @@ fun AppShell(state: AppState) {
     }
 }
 
+private fun AppState.go(to: Screen) {
+    timer.cancel()
+    screen = to
+}
+
 @Composable
 private fun TopBar(state: AppState) {
     val settings by state.settings.collectAsState()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        SessionPicker(state)
+        Text("CubeTrace", fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 20.dp))
+        Screen.entries.filter { it != Screen.SETTINGS }.forEach { s -> Tab(s.label, state.screen == s) { state.go(s) } }
         Spacer(Modifier.weight(1f))
-        // Stats screens can combine the session with others like it. The timer always records into the session.
-        val view by state.statsView.collectAsState()
-        val v = view
-        if (v != null && v.groupSize > 1 && state.screen in setOf(Screen.SOLVES, Screen.STATS, Screen.CHARTS)) {
-            SingleChoiceSegmentedButtonRow {
-                SegmentedButton(
-                    selected = !v.combined, onClick = { state.setStatsScope(StatsScope.SESSION) },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2),
-                ) { Text("Session") }
-                SegmentedButton(
-                    selected = v.combined, onClick = { state.setStatsScope(StatsScope.ALL) },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
-                ) { Text("${v.allLabel} (${v.groupSize})") }
-            }
-        }
-        SingleChoiceSegmentedButtonRow {
+        SingleChoiceSegmentedButtonRow(Modifier.height(36.dp)) {
             SolveMode.entries.forEachIndexed { i, mode ->
                 SegmentedButton(
                     selected = settings.currentMode == mode,
@@ -122,47 +120,196 @@ private fun TopBar(state: AppState) {
                 ) { Text(if (mode == SolveMode.PRACTICE) "Practice" else "Comp") }
             }
         }
+        IconButton(
+            onClick = { state.go(if (state.screen == Screen.SETTINGS) Screen.TIMER else Screen.SETTINGS) },
+            modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = "Settings" },
+        ) {
+            Text(
+                "⚙",
+                style = MaterialTheme.typography.titleLarge,
+                color = if (state.screen == Screen.SETTINGS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
+/** A top-bar tab: label with an underline when selected. */
 @Composable
-private fun SessionPicker(state: AppState) {
+private fun Tab(label: String, selected: Boolean, onClick: () -> Unit) {
+    val underline = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.fillMaxHeight()
+            .drawBehind {
+                if (selected) drawRect(underline, topLeft = Offset(0f, size.height - 2.dp.toPx()), size = Size(size.width, 2.dp.toPx()))
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Sessions with the same event and category, in display order. */
+private data class SessionGroup(val label: String, val sessions: List<SessionInfo>)
+
+private fun groupSessions(sessions: List<SessionInfo>): List<SessionGroup> =
+    sessions.groupBy { it.event to it.category }.values.map { list ->
+        val first = list.first()
+        val label = if (first.category == Categories.FULL) eventName(first.event)
+        else "${eventName(first.event)} · ${Categories.name(first.category)}"
+        SessionGroup(label, list)
+    }
+
+/**
+ * Always-visible session list, grouped by event and category. Clicking a session selects it for
+ * the timer and the stats; on the stats screens an "All ..." row combines a group of 2 or more.
+ */
+@Composable
+private fun SessionSidebar(state: AppState) {
     val sessions by state.sessions.collectAsState()
     val current by state.currentSession.collectAsState()
-    var open by remember { mutableStateOf(false) }
+    val counts by state.sessionCounts.collectAsState()
+    val view by state.statsView.collectAsState()
     var creating by remember { mutableStateOf(false) }
-    var managing by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<SessionInfo?>(null) }
+    var deleting by remember { mutableStateOf<SessionInfo?>(null) }
 
-    Box {
-        TextButton(onClick = { open = true }) {
-            Text(current?.let(::sessionLabel) ?: "No session", style = MaterialTheme.typography.titleMedium)
-            Text("  ▾")
+    val combined = state.screen.showsStatsScope && view?.combined == true
+
+    Column(Modifier.width(240.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("SESSIONS", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { state.timer.cancel(); creating = true }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("+ New") }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            sessions.forEach { s ->
-                DropdownMenuItem(
-                    text = { Text(sessionLabel(s)) },
-                    onClick = { state.selectSession(s.id); open = false },
-                )
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp)) {
+            groupSessions(sessions).forEach { group ->
+                item(key = "header-${group.sessions.first().event}-${group.sessions.first().category}") {
+                    Text(
+                        group.label,
+                        Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                val first = group.sessions.first()
+                if (state.screen.showsStatsScope && group.sessions.size > 1) {
+                    item(key = "all-${first.event}-${first.category}") {
+                        val inGroup = current?.let { it.event == first.event && it.category == first.category } == true
+                        SidebarRow(
+                            label = allLabel(first),
+                            count = group.sessions.sumOf { counts[it.id] ?: 0 },
+                            selected = combined && inGroup,
+                            italic = true,
+                            onClick = { state.selectGroup(first) },
+                        )
+                    }
+                }
+                items(group.sessions, key = { it.id }) { s ->
+                    val index = group.sessions.indexOf(s)
+                    SidebarRow(
+                        label = s.name,
+                        count = counts[s.id] ?: 0,
+                        selected = s.id == current?.id && !combined,
+                        onClick = { state.selectSession(s.id) },
+                    ) { close ->
+                        DropdownMenuItem(text = { Text("Edit…") }, onClick = { close(); state.timer.cancel(); editing = s })
+                        DropdownMenuItem(text = { Text("Move up") }, enabled = index > 0, onClick = { close(); state.moveSessionInGroup(s.id, -1) })
+                        DropdownMenuItem(text = { Text("Move down") }, enabled = index < group.sessions.lastIndex, onClick = { close(); state.moveSessionInGroup(s.id, 1) })
+                        HorizontalDivider()
+                        DropdownMenuItem(text = { Text("Delete…") }, enabled = sessions.size > 1, onClick = { close(); deleting = s })
+                    }
+                }
             }
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text("New session…") }, onClick = { open = false; creating = true })
-            DropdownMenuItem(text = { Text("Manage sessions…") }, onClick = { open = false; managing = true })
         }
     }
-    if (managing) ManageSessionsDialog(state, onDismiss = { managing = false })
-    if (creating) NewSessionDialog(state, onDismiss = { creating = false }) { name, event, category ->
+
+    if (creating) SessionDialog(state, "New session", "Create", null, onDismiss = { creating = false }) { name, event, category ->
         state.createSession(name, event, category)
         creating = false
     }
+    editing?.let { s ->
+        SessionDialog(state, "Edit session", "Save", s, onDismiss = { editing = null }) { name, event, category ->
+            state.editSession(s.id, name, event, category)
+            editing = null
+        }
+    }
+    deleting?.let { s ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete “${s.name}”?") },
+            text = { Text("The session and its solves will be hidden. They stay in the database, so this can be undone later.") },
+            confirmButton = { TextButton(onClick = { state.deleteSession(s.id); deleting = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
 }
 
+/** One sidebar entry. With [menu], a "⋯" button shows on hover or selection and opens it. */
 @Composable
-private fun NewSessionDialog(state: AppState, onDismiss: () -> Unit, onCreate: (String, String, String) -> Unit) {
+private fun SidebarRow(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    italic: Boolean = false,
+    menu: (@Composable (close: () -> Unit) -> Unit)? = null,
+) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    var menuOpen by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(8.dp))
+            .background(if (selected) colors.primary.copy(alpha = 0.18f) else colors.surface.copy(alpha = 0f))
+            .hoverable(hover)
+            .clickable(onClick = onClick)
+            .padding(start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (selected) colors.onSurface else colors.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            fontStyle = if (italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+        )
+        Text("$count", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = colors.onSurfaceVariant)
+        if (menu != null) {
+            Box {
+                val visible = hovered || selected || menuOpen
+                Box(
+                    Modifier.size(28.dp).clip(RoundedCornerShape(6.dp))
+                        .clickable(enabled = visible) { menuOpen = true }
+                        .semantics { contentDescription = "Session options" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (visible) Text("⋯", color = colors.onSurfaceVariant)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) { menu { menuOpen = false } }
+            }
+        } else {
+            Spacer(Modifier.width(28.dp))
+        }
+    }
+}
+
+/** Creates a session, or edits [initial] when given. [onDone] receives the name, event and category. */
+@Composable
+private fun SessionDialog(
+    state: AppState, title: String, confirmLabel: String, initial: SessionInfo?,
+    onDismiss: () -> Unit, onDone: (String, String, String) -> Unit,
+) {
     val sessions by state.sessions.collectAsState()
-    var name by remember { mutableStateOf("") }
-    var event by remember { mutableStateOf("333") }
-    var category by remember { mutableStateOf(Categories.FULL) }
+    var name by remember { mutableStateOf(initial?.name ?: "") }
+    var event by remember { mutableStateOf(initial?.event ?: "333") }
+    var category by remember { mutableStateOf(initial?.category ?: Categories.FULL) }
     var eventsOpen by remember { mutableStateOf(false) }
     // The dialog shares the window's key handler, so typing a space must not start the timer.
     DisposableEffect(Unit) {
@@ -171,7 +318,7 @@ private fun NewSessionDialog(state: AppState, onDismiss: () -> Unit, onCreate: (
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New session") },
+        title = { Text(title) },
         text = {
             Column(Modifier.width(380.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, placeholder = { Text(eventName(event)) }, singleLine = true)
@@ -193,55 +340,7 @@ private fun NewSessionDialog(state: AppState, onDismiss: () -> Unit, onCreate: (
                 Text(CATEGORY_HINT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = { onCreate(name, event, category) }) { Text("Create") } },
+        confirmButton = { TextButton(onClick = { onDone(name, event, category) }) { Text(confirmLabel) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
-}
-
-@Composable
-private fun ManageSessionsDialog(state: AppState, onDismiss: () -> Unit) {
-    val sessions by state.sessions.collectAsState()
-    var confirmDelete by remember { mutableStateOf<SessionInfo?>(null) }
-    LaunchedEffect(Unit) { state.timer.keysEnabled = false }
-    // Edited names by session id, saved when the dialog closes or a field loses focus.
-    val edits = remember { mutableStateMapOf<String, String>() }
-    val saveEdits = {
-        sessions.forEach { s -> edits[s.id]?.let { if (it.isNotBlank() && it != s.name) state.renameSession(s.id, it) } }
-        edits.clear()
-    }
-    val close = { saveEdits(); state.timer.keysEnabled = true; onDismiss() }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Sessions") },
-        text = {
-            Column(Modifier.width(620.dp).heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                sessions.forEachIndexed { i, s ->
-                    // Keyed by id so each row keeps its own edit text when the order changes.
-                    key(s.id) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                edits[s.id] ?: s.name, { edits[s.id] = it }, singleLine = true,
-                                modifier = Modifier.weight(1f).onFocusChanged { if (!it.isFocused) saveEdits() },
-                                supportingText = { Text(eventName(s.event)) },
-                            )
-                            CategoryPicker(s.category, sessions, { state.setSessionCategory(s.id, it) }, Modifier.width(150.dp))
-                            TextButton(onClick = { state.moveSession(s.id, -1) }, enabled = i > 0) { Text("↑") }
-                            TextButton(onClick = { state.moveSession(s.id, 1) }, enabled = i < sessions.lastIndex) { Text("↓") }
-                            TextButton(onClick = { confirmDelete = s }, enabled = sessions.size > 1) { Text("Delete") }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = close) { Text("Done") } },
-    )
-    confirmDelete?.let { s ->
-        AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            title = { Text("Delete “${s.name}”?") },
-            text = { Text("The session and its solves will be hidden. They stay in the database, so this can be undone later.") },
-            confirmButton = { TextButton(onClick = { state.deleteSession(s.id); confirmDelete = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
-        )
-    }
 }

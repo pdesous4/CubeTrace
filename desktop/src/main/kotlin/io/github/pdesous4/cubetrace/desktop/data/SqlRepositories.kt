@@ -3,6 +3,7 @@ package io.github.pdesous4.cubetrace.desktop.data
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import io.github.pdesous4.cubetrace.core.model.AppSettings
+import io.github.pdesous4.cubetrace.core.model.COMP_ROUND_SIZE
 import io.github.pdesous4.cubetrace.core.model.CompRound
 import io.github.pdesous4.cubetrace.core.model.ModeRules
 import io.github.pdesous4.cubetrace.core.model.Penalty
@@ -62,6 +63,8 @@ class SqlSessionRepository(
 
     override suspend fun setCategory(id: String, category: String) = io.exec { q.setCategory(category, clock(), id) }
 
+    override suspend fun setEvent(id: String, event: String) = io.exec { q.setEvent(event, clock(), id) }
+
     override suspend fun reorder(ids: List<String>) = withContext(io) {
         val now = clock()
         db.transaction { ids.forEachIndexed { i, id -> q.setSortOrder(i.toLong(), now, id) } }
@@ -98,6 +101,9 @@ class SqlSolveRepository(
             rows.map { it.toModel(bySolve[it.id].orEmpty()) }
         }
 
+    override fun observeCounts(): Flow<Map<String, Int>> =
+        solves.countBySession { sessionId, n -> sessionId to n.toInt() }.asFlow().mapToList(io).map { it.toMap() }
+
     override suspend fun get(id: String): Solve? = withContext(io) {
         solves.selectById(id).executeAsOneOrNull()?.let { row ->
             row.toModel(splits.selectBySolve(id).executeAsList().map { it.toModel() })
@@ -132,12 +138,31 @@ class SqlSolveRepository(
     override suspend fun delete(id: String) = withContext(io) {
         db.transaction {
             val row = solves.selectById(id).executeAsOneOrNull() ?: return@transaction
-            check(ModeRules.canDelete(row.toModel(emptyList()))) { "Comp solves can't be deleted" }
-            solves.softDelete(clock(), id)
+            val roundId = row.round_id
+            val rounds = if (roundId == null) emptyList() else
+                db.compRoundQueries.selectBySession(row.session_id).executeAsList().map { it.toModel() }
+            check(ModeRules.canDelete(row.toModel(emptyList()), rounds)) { "Only comp solves of the current round can be deleted" }
+            val now = clock()
+            solves.softDelete(now, id)
+            // The next comp solve fills the gap.
+            if (roundId != null) db.compRoundQueries.reopen(now, roundId)
         }
     }
 
-    override suspend fun restore(id: String) = io.exec { solves.restore(clock(), id) }
+    override suspend fun restore(id: String) = withContext(io) {
+        db.transaction {
+            val row = solves.selectAnyById(id).executeAsOneOrNull() ?: return@transaction
+            val roundId = row.round_id
+            fun roundSize() = roundId?.let { solves.selectIdsByRound(it).executeAsList().size } ?: 0
+            if (roundSize() >= COMP_ROUND_SIZE) return@transaction // the gap was already filled
+            val now = clock()
+            solves.restore(now, id)
+            if (roundId != null && roundSize() >= COMP_ROUND_SIZE) {
+                val round = db.compRoundQueries.selectById(roundId).executeAsOneOrNull()
+                if (round != null && round.abandoned_at == null) db.compRoundQueries.complete(now, roundId)
+            }
+        }
+    }
 }
 
 class SqlCompRoundRepository(

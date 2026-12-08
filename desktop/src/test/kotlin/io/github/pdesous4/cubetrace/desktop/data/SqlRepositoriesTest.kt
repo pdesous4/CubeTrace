@@ -37,6 +37,12 @@ class SqlRepositoriesTest {
         assertEquals(Categories.FULL, sessions.get(main.id)?.category)
     }
 
+    @Test fun `a session's event can be changed`() = runBlocking {
+        val s = sessions.create("OH", "333")
+        sessions.setEvent(s.id, "333oh")
+        assertEquals("333oh", sessions.get(s.id)?.event)
+    }
+
     @Test fun `solves of several sessions merge by date with their splits`() = runBlocking {
         val a = sessions.create("A", "333")
         val b = sessions.create("B", "333")
@@ -48,6 +54,17 @@ class SqlRepositoriesTest {
         val merged = solves.observeSessions(listOf(a.id, b.id)).first()
         assertEquals(listOf("b1", "a1", "a2"), merged.map { it.id })
         assertEquals(listOf("cross"), merged[0].splits.map { it.phase })
+    }
+
+    @Test fun `solve counts per session skip deleted solves`() = runBlocking {
+        val a = sessions.create("A", "333")
+        val b = sessions.create("B", "333")
+        sessions.create("Empty", "333")
+        solves.add(a.id, Solve(10_000, id = "a1"))
+        solves.add(a.id, Solve(11_000, id = "a2"))
+        solves.add(b.id, Solve(12_000, id = "b1"))
+        solves.delete("a2")
+        assertEquals(mapOf(a.id to 1, b.id to 1), solves.observeCounts().first())
     }
 
     @Test fun `sessions are created in order, renamed, reordered and soft deleted`() = runBlocking {
@@ -93,13 +110,33 @@ class SqlRepositoriesTest {
         assertEquals(1, solves.observeSession(s.id).first().size)
     }
 
-    @Test fun `comp solves can't be deleted`() = runBlocking {
+    @Test fun `comp solves can be deleted only in the current round, which reopens`() = runBlocking {
         val s = sessions.create("Main", "333")
-        val round = rounds.openOrStart(s.id, "333")
-        val solve = Solve(10_000, mode = SolveMode.COMP, roundId = round.id)
-        solves.add(s.id, solve)
-        assertFailsWith<IllegalStateException> { solves.delete(solve.id) }
-        assertEquals(1, solves.observeSession(s.id).first().size)
+        suspend fun compSolve(id: String): String {
+            val round = rounds.openOrStart(s.id, "333")
+            solves.add(s.id, Solve(10_000, mode = SolveMode.COMP, roundId = round.id, id = id))
+            if (rounds.solveIds(round.id).size >= 5) rounds.complete(round.id)
+            return round.id
+        }
+        val first = (1..5).map { compSolve("a$it") }.first()
+        assertNull(rounds.openRound(s.id), "round of 5 completes")
+
+        // The mis-start was the 5th solve: deleting it reopens the round for a redo.
+        solves.delete("a5")
+        assertEquals(first, rounds.openRound(s.id)?.id)
+        solves.restore("a5")
+        assertNull(rounds.openRound(s.id), "undo completes it again")
+        solves.delete("a5")
+        compSolve("redo")
+        solves.restore("a5")
+        assertEquals(listOf("a1", "a2", "a3", "a4", "redo"), rounds.solveIds(first), "no undo into a full round")
+
+        // Once the next round starts, the earlier one is locked.
+        compSolve("b1")
+        assertFailsWith<IllegalStateException> { solves.delete("a1") }
+        solves.delete("b1")
+        assertEquals(5, rounds.solveIds(first).size)
+        assertEquals(0, rounds.solveIds(rounds.openRound(s.id)!!.id).size)
     }
 
     @Test fun `comp round lifecycle`() = runBlocking {

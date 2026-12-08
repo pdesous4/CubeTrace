@@ -139,7 +139,7 @@ Idle ─press─▶ Holding ─(held ≥ armDelay)─▶ Armed(green) ─release
 - **Practice mode:** everything is allowed: retries, deleting, inspection per the user's setting.
 - **Comp mode** rules:
   - **No retries.** The Retry button and hotkey are hidden.
-  - **No deleting** comp solves. +2 / DNF can still be set, as in a real comp.
+  - **Deleting only in the current round** (changed 2026-12-08, after a mis-start in a real comp-mode round). A comp solve can be deleted while its round is the session's newest round and not abandoned, even if that solve just finished it. Deleting reopens the round, and the next comp solve fills the gap. Once the next round starts, earlier rounds are locked. +2 / DNF can still be set, as in a real comp.
   - **Inspection always on** (15 s, auto +2 over 15 s, DNF over 17 s), ignoring the practice setting.
   - **Rounds of 5:** comp solves are grouped into WCA-style ao5 rounds (`comp_round`). The screen shows "Solve 3/5" and the round's ao5 when it completes. A round left unfinished (switch to practice, close the app) stays open and resumes when you come back to comp mode; it can also be abandoned explicitly, which keeps the solves but gives the round no result.
   - **Distraction-free timer:** optional setting for comp mode (hide the running time), default off.

@@ -103,7 +103,7 @@ class TimerControllerTest {
         assertEquals(fresh, timer.scramble!!.text)
     }
 
-    @Test fun `comp mode forces inspection, groups rounds of 5 and blocks retry and delete`() = runBlocking {
+    @Test fun `comp mode forces inspection, groups rounds of 5 and blocks retry`() = runBlocking {
         val session = setUp(SolveMode.COMP, AppSettings(practiceInspection = false))
 
         // Inspection is on even though the practice setting is off: press/release starts it.
@@ -114,8 +114,6 @@ class TimerControllerTest {
 
         timer.retryLast(); settle()
         assertNull(timer.retrying, "no retries in comp")
-        timer.deleteLast(); settle()
-        assertEquals(1, saved(session).size, "no deleting in comp")
 
         repeat(4) {
             timer.press(t); t += 50.ms
@@ -127,6 +125,17 @@ class TimerControllerTest {
         assertEquals(1, solves.map { it.roundId }.distinct().size)
         assertNull(container.rounds.openRound(session.id), "round completes after 5 solves")
         assertEquals(1, container.rounds.observeSession(session.id).first().size)
+
+        // A mis-start on the last solve: deleting it reopens the round, and the redo finishes it.
+        timer.deleteLast(); settle()
+        assertEquals(4, saved(session).size)
+        assertEquals(solves[0].roundId, container.rounds.openRound(session.id)?.id)
+        timer.press(t); t += 50.ms
+        timer.release(t); t += 5_000.ms
+        solve(12_000)
+        assertEquals(5, saved(session).size)
+        assertEquals(1, saved(session).map { it.roundId }.distinct().size)
+        assertNull(container.rounds.openRound(session.id))
     }
 
     @Test fun `escape-style cancel discards a running solve`() = runBlocking {

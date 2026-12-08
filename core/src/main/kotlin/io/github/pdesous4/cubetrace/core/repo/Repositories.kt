@@ -38,6 +38,9 @@ interface SessionRepository {
 
     suspend fun setCategory(id: String, category: String)
 
+    /** Changes the WCA event code, which moves the session into that event's "All" group. */
+    suspend fun setEvent(id: String, event: String)
+
     /** Sets the display order to the order of [ids]. */
     suspend fun reorder(ids: List<String>)
 
@@ -54,6 +57,9 @@ interface SolveRepository {
     /** Solves of several sessions merged, oldest first (combined stats). */
     fun observeSessions(sessionIds: List<String>): Flow<List<Solve>>
 
+    /** Number of (not deleted) solves per session id, both modes. Sessions without solves are missing. */
+    fun observeCounts(): Flow<Map<String, Int>>
+
     suspend fun get(id: String): Solve?
 
     suspend fun add(sessionId: String, solve: Solve)
@@ -65,9 +71,13 @@ interface SolveRepository {
 
     suspend fun setComment(id: String, comment: String)
 
-    /** Soft delete. Throws [IllegalStateException] for comp solves (see ModeRules). */
+    /**
+     * Soft delete. Throws [IllegalStateException] for a comp solve outside the
+     * current round (see ModeRules.canDelete). Deleting from a finished round reopens it.
+     */
     suspend fun delete(id: String)
 
+    /** Undoes [delete]. A comp solve isn't restored into a full round; a round it fills completes again. */
     suspend fun restore(id: String)
 }
 

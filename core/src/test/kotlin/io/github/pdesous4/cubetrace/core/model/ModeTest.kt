@@ -16,10 +16,22 @@ class ModeTest {
     @Test fun `mode rules`() {
         assertTrue(ModeRules.canRetry(SolveMode.PRACTICE))
         assertFalse(ModeRules.canRetry(SolveMode.COMP))
-        assertTrue(ModeRules.canDelete(practice))
-        assertFalse(ModeRules.canDelete(comp))
+        assertTrue(ModeRules.canDelete(practice, emptyList()))
         assertTrue(ModeRules.inspectionEnabled(SolveMode.COMP, practiceInspection = false))
         assertFalse(ModeRules.inspectionEnabled(SolveMode.PRACTICE, practiceInspection = false))
+    }
+
+    @Test fun `comp solves can be deleted only in the session's newest round`() {
+        val old = CompRound("old", "s", "333", startedAt = 1, completedAt = 2)
+        val current = CompRound("r", "s", "333", startedAt = 3)
+        val otherSession = CompRound("x", "s2", "333", startedAt = 4)
+        val inOld = Solve(10_000, mode = SolveMode.COMP, roundId = "old")
+
+        assertTrue(ModeRules.canDelete(comp, listOf(old, current, otherSession)), "open round")
+        assertTrue(ModeRules.canDelete(comp, listOf(old, current.copy(completedAt = 5))), "just finished, next not started")
+        assertFalse(ModeRules.canDelete(inOld, listOf(old, current)), "earlier rounds are locked")
+        assertFalse(ModeRules.canDelete(comp, listOf(current.copy(abandonedAt = 5))), "abandoned")
+        assertFalse(ModeRules.canDelete(comp, emptyList()), "unknown round")
     }
 
     @Test fun `invalid mode combinations are rejected`() {

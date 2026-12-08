@@ -18,7 +18,7 @@ fun main() {
         Window(
             onCloseRequest = ::exitApplication,
             title = "CubeTrace",
-            state = rememberWindowState(width = 1100.dp, height = 720.dp),
+            state = rememberWindowState(width = 1280.dp, height = 800.dp),
             onPreviewKeyEvent = state::onKey,
         ) {
             AppShell(state)

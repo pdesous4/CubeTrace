@@ -8,7 +8,7 @@ Open-source (GPL-3.0) local-first desktop app for Rubik's cube solvers: a timer,
 - Modules:
   - `core`: pure Kotlin. Model, stats, importers, timer state machine. No Compose, SQL, file I/O, audio or Bluetooth. Package `io.github.pdesous4.cubetrace.core`.
   - `desktop`: Compose Desktop app. Package `io.github.pdesous4.cubetrace.desktop`. SQLDelight schema in `src/main/sqldelight` (v1 = the `.sq` files; later changes are numbered `.sqm` migrations). Repository interfaces live in `core/repo`, SQL implementations in `desktop/data`.
-- Practice/comp modes: each solve has a `mode`; comp rules (no retry, no delete, forced inspection, ao5 rounds) live in `core/model/Comp.kt` (`ModeRules`).
+- Practice/comp modes: each solve has a `mode`; comp rules (no retry, delete only in the current round, forced inspection, ao5 rounds) live in `core/model/Comp.kt` (`ModeRules`).
 - 100% local for now (no server). Keep it server-ready: UUID ids, `updated_at`, soft deletes, repositories, migrations.
 
 ## Commands

@@ -19,7 +19,11 @@ import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.newId
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.core.sample.sampleSession
+import io.github.pdesous4.cubetrace.core.stats.Journal
 import io.github.pdesous4.cubetrace.core.stats.SolveFilter
+import io.github.pdesous4.cubetrace.core.stats.buildJournal
+import java.time.LocalDate
+import java.time.ZoneId
 import io.github.pdesous4.cubetrace.core.stats.SolveRow
 import io.github.pdesous4.cubetrace.core.stats.Summary
 import io.github.pdesous4.cubetrace.core.stats.solveRows
@@ -40,13 +44,18 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class Screen(val label: String, val glyph: String) {
-    TIMER("Timer", "◷"),
-    SOLVES("Solves", "≡"),
-    STATS("Stats", "Σ"),
-    CHARTS("Charts", "∿"),
-    DATA("Data", "⇅"),
-    SETTINGS("Settings", "⚙"),
+/** Top-level screens. Every one but [SETTINGS] is a tab in the top bar; settings open from the gear. */
+enum class Screen(val label: String) {
+    TIMER("Timer"),
+    SOLVES("Solves"),
+    STATS("Stats"),
+    CHARTS("Charts"),
+    JOURNAL("Journal"),
+    DATA("Import / export"),
+    SETTINGS("Settings");
+
+    /** Screens that show the stats scope: the selected session, or its "All" group. */
+    val showsStatsScope: Boolean get() = this in setOf(SOLVES, STATS, CHARTS, JOURNAL)
 }
 
 /** WCA event codes offered when creating a session. */
@@ -187,6 +196,18 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
             .flatMapLatest { combined -> if (combined) statsOf(scopeSolves) else sessionStats }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
+    /** Solve count per session id, for the session sidebar. */
+    val sessionCounts: StateFlow<Map<String, Int>> =
+        container.solves.observeCounts().stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    /** The stats scope's solves grouped by day, for the Journal screen. */
+    val journal: StateFlow<Journal?> =
+        stats.map { st ->
+            st ?: return@map null
+            val zone = ZoneId.systemDefault()
+            buildJournal(st.solves, st.summary, zone, LocalDate.now(zone))
+        }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, null)
+
     init {
         // The timer follows the current session, mode and settings on every screen.
         scope.launch {
@@ -211,7 +232,18 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
         }
     }
 
-    fun selectSession(id: String) = updateSettings { it.copy(currentSessionId = id) }
+    /** Selects one session: the timer records into it and the stats screens show it alone. */
+    fun selectSession(id: String) = updateSettings { it.copy(currentSessionId = id, statsScope = StatsScope.SESSION) }
+
+    /**
+     * Shows the whole group of [s] (same event and category) on the stats screens. The timer keeps
+     * recording into the current session when it's in the group, else into [s].
+     */
+    fun selectGroup(s: SessionInfo) {
+        val current = currentSession.value
+        val keep = current != null && current.event == s.event && current.category == s.category
+        updateSettings { it.copy(currentSessionId = if (keep) current.id else s.id, statsScope = StatsScope.ALL) }
+    }
 
     fun setMode(mode: SolveMode) = updateSettings { it.copy(currentMode = mode) }
 
@@ -233,13 +265,31 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
         scope.launch { container.sessions.setCategory(id, Categories.normalize(category)) }
     }
 
-    /** Moves a session up (-1) or down (+1) in the list. */
-    fun moveSession(id: String, delta: Int) {
-        val ids = sessions.value.map { it.id }.toMutableList()
-        val from = ids.indexOf(id)
-        val to = from + delta
-        if (from < 0 || to !in ids.indices) return
-        ids.add(to, ids.removeAt(from))
+    /** Saves the edit-session dialog, writing only the fields that changed. */
+    fun editSession(id: String, name: String, event: String, category: String) {
+        val s = sessions.value.firstOrNull { it.id == id } ?: return
+        val cat = Categories.normalize(category)
+        scope.launch {
+            if (name.isNotBlank() && name.trim() != s.name) container.sessions.rename(id, name.trim())
+            if (event != s.event) container.sessions.setEvent(id, event)
+            if (cat != s.category) container.sessions.setCategory(id, cat)
+        }
+    }
+
+    /**
+     * Moves a session up (-1) or down (+1) among the sessions of its group (same event and category),
+     * by swapping it with that neighbour. Sessions of other groups keep their places.
+     */
+    fun moveSessionInGroup(id: String, delta: Int) {
+        val list = sessions.value
+        val s = list.firstOrNull { it.id == id } ?: return
+        val group = sessionGroup(s, list)
+        val neighbour = group.getOrNull(group.indexOf(s) + delta) ?: return
+        val ids = list.map { it.id }.toMutableList()
+        val a = ids.indexOf(id)
+        val b = ids.indexOf(neighbour.id)
+        ids[a] = neighbour.id
+        ids[b] = id
         scope.launch { container.sessions.reorder(ids) }
     }
 
@@ -261,9 +311,9 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
         scope.launch { container.solves.setComment(solve.id, comment) }
     }
 
-    /** Soft-deletes a practice solve. Returns false for comp solves, which can't be deleted. */
+    /** Soft-deletes a solve. Returns false for comp solves outside the current round (see [ModeRules.canDelete]). */
     fun deleteSolve(solve: Solve): Boolean {
-        if (!ModeRules.canDelete(solve)) return false
+        if (!ModeRules.canDelete(solve, scopeRounds.value)) return false
         timer.solveDeleted(solve.id)
         scope.launch { container.solves.delete(solve.id) }
         return true

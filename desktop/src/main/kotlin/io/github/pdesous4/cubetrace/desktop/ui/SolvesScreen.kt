@@ -72,6 +72,7 @@ private val PENALTY_LABELS = mapOf(PenaltyFilter.ALL to "All", PenaltyFilter.OK 
 fun SolvesScreen(state: AppState) {
     val settings by state.settings.collectAsState()
     val stats by state.stats.collectAsState()
+    val rounds by state.scopeRounds.collectAsState()
     val mode = settings.currentMode
     val decimals = settings.decimals
 
@@ -172,6 +173,7 @@ fun SolvesScreen(state: AppState) {
             row = open,
             decimals = decimals,
             canRetry = ModeRules.canRetry(mode) && open.solve.mode == SolveMode.PRACTICE && open.solve.scramble.isNotBlank(),
+            canDelete = ModeRules.canDelete(open.solve, rounds),
             onPenalty = { state.setPenalty(open.solve, it) },
             onComment = { state.setComment(open.solve, it) },
             onDelete = { if (state.deleteSolve(open.solve)) deleted = open.solve; openId = null },
@@ -238,6 +240,7 @@ private fun SolveDialog(
     row: SolveRow,
     decimals: Int,
     canRetry: Boolean,
+    canDelete: Boolean,
     onPenalty: (Penalty) -> Unit,
     onComment: (String) -> Unit,
     onDelete: () -> Unit,
@@ -271,10 +274,13 @@ private fun SolveDialog(
                 OutlinedTextField(comment, { comment = it }, label = { Text("Comment") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (canRetry) OutlinedButton(onClick = onRetry) { Text("Retry this scramble") }
-                    if (ModeRules.canDelete(s)) OutlinedButton(onClick = onDelete) { Text("Delete") }
+                    if (canDelete) OutlinedButton(onClick = onDelete) { Text("Delete") }
                 }
                 if (s.mode == SolveMode.COMP) {
-                    Text("Comp solves can't be deleted or retried.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (canDelete) "Comp solves can't be retried. Deleting this one frees its slot in the current round."
+                        else "Comp solves can't be retried, and only the current round's solves can be deleted.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },

@@ -82,7 +82,19 @@ class TimerController(
         }
 
     /** False while a dialog (e.g. comment) has the keyboard. */
-    var keysEnabled by mutableStateOf(true)
+    var keysEnabled: Boolean
+        get() = keysEnabledState
+        set(value) {
+            keysEnabledState = value
+            spaceHeld = false // a key-up may have gone to the dialog
+        }
+    private var keysEnabledState by mutableStateOf(true)
+
+    /**
+     * True from a space key-down until its key-up. Holding a key makes the OS repeat key-down
+     * events; only the first one counts, so holding space after stopping can't start the next solve.
+     */
+    private var spaceHeld = false
 
     var session: SessionInfo? = null
         private set
@@ -101,6 +113,7 @@ class TimerController(
         this.settings = settings
         if (contextChanged) {
             cancel()
+            spaceHeld = false
             lastSolve = null
             deleted = null
             retrying = null
@@ -123,13 +136,13 @@ class TimerController(
         if (!keysEnabled) return false
         val now = System.nanoTime()
         val down = event.type == KeyEventType.KeyDown
+        if (event.key == Key.Spacebar) {
+            if (down) spaceDown(now) else if (event.type == KeyEventType.KeyUp) spaceUp(now)
+            return true
+        }
         // While running, any key stops the timer.
         if (state is TimerState.Running) {
             if (down) press(now)
-            return true
-        }
-        if (event.key == Key.Spacebar) {
-            if (down) press(now) else if (event.type == KeyEventType.KeyUp) release(now)
             return true
         }
         if (!down) return false
@@ -153,11 +166,39 @@ class TimerController(
     }
 
     internal fun press(now: Long) {
-        if (state is TimerState.Idle || state is TimerState.Stopped) machine.config = config()
+        if (state is TimerState.Idle || state is TimerState.Stopped) {
+            // Don't start without the scramble on screen, or the solve is saved without one.
+            if (waitingForScramble()) return
+            machine.config = config()
+        }
         handle(machine.press(now))
     }
 
+    /** True while a scramble for this session is still being generated or loaded. */
+    fun waitingForScramble(): Boolean {
+        val s = session ?: return false
+        if (scramble != null) return false
+        return customScrambles?.first == s.id || scrambles.supports(s.event)
+    }
+
     internal fun release(now: Long) = handle(machine.release(now))
+
+    /** Stops a running solve and saves it (e.g. a mouse click). Does nothing otherwise. */
+    fun stopRunning(now: Long) {
+        if (state is TimerState.Running) press(now)
+    }
+
+    /** Space went down. Repeats while it's held are ignored. */
+    internal fun spaceDown(now: Long) {
+        if (spaceHeld) return
+        spaceHeld = true
+        press(now)
+    }
+
+    internal fun spaceUp(now: Long) {
+        spaceHeld = false
+        release(now)
+    }
 
     fun onFrame(now: Long) {
         handle(machine.tick(now))
@@ -263,6 +304,7 @@ class TimerController(
         if (retrying == null) stashed = scramble
         retrying = solve
         scrambleJob?.cancel()
+        scramble = null // until the old scramble is loaded, so a quick start can't use the wrong one
         scrambleJob = scope.launch { scramble = scrambles.withImage(event, solve.scramble) }
     }
 

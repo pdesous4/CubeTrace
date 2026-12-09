@@ -5,6 +5,7 @@ import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.SolveMode
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.core.scramble.Scrambler
+import io.github.pdesous4.cubetrace.core.timer.TimerState
 import io.github.pdesous4.cubetrace.desktop.AppContainer
 import io.github.pdesous4.cubetrace.desktop.data.Databases
 import kotlinx.coroutines.CoroutineScope
@@ -155,6 +156,77 @@ class TimerControllerTest {
         assertEquals(5, saved(session).size)
         assertEquals(1, saved(session).map { it.roundId }.distinct().size)
         assertNull(container.rounds.openRound(session.id))
+    }
+
+    /** Start a solve with space, then stop it with space and keep holding while the OS repeats key-downs. */
+    private suspend fun stopAndKeepHolding(solveMs: Int) {
+        timer.spaceDown(t); t += 400.ms
+        timer.onFrame(t)
+        timer.spaceUp(t); t += solveMs.ms
+        timer.spaceDown(t) // stops the solve
+        repeat(30) { t += 33.ms; timer.spaceDown(t); timer.onFrame(t) } // key repeat, ~1 s
+        timer.spaceUp(t)
+        settle()
+    }
+
+    @Test fun `holding space after stopping doesn't start the next solve`() = runBlocking {
+        val session = setUp(SolveMode.PRACTICE)
+        stopAndKeepHolding(10_000)
+        assertTrue(timer.state is TimerState.Stopped, "still stopped, was ${timer.state}")
+        assertEquals(1, saved(session).size)
+
+        // A fresh press after letting go works as usual.
+        timer.spaceDown(t); t += 400.ms
+        timer.onFrame(t)
+        timer.spaceUp(t)
+        assertTrue(timer.state is TimerState.Running)
+    }
+
+    @Test fun `holding space after stopping doesn't start inspection`() = runBlocking {
+        setUp(SolveMode.PRACTICE, AppSettings(practiceInspection = true))
+        timer.spaceDown(t); t += 50.ms
+        timer.spaceUp(t); t += 3_000.ms // inspection
+        stopAndKeepHolding(10_000)
+        assertTrue(timer.state is TimerState.Stopped, "still stopped, was ${timer.state}")
+    }
+
+    @Test fun `a dialog taking the keyboard clears a held space`() = runBlocking {
+        setUp(SolveMode.PRACTICE)
+        timer.spaceDown(t) // key-up goes to the dialog instead
+        timer.cancel()
+        timer.keysEnabled = false
+        timer.keysEnabled = true
+        t += 100.ms
+        timer.spaceDown(t); t += 400.ms
+        timer.onFrame(t)
+        assertTrue(timer.state is TimerState.Armed, "the next press isn't swallowed, was ${timer.state}")
+    }
+
+    @Test fun `the timer doesn't start until the scramble is shown`() = runBlocking {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val slow = object : Scrambler {
+            override fun supports(event: String) = event == "333"
+            override fun generate(event: String): String { gate.await(); return "R U R'" }
+            override fun drawSvg(event: String, scramble: String): String? = null
+        }
+        val slowTimer = TimerController(container, ScrambleQueue(slow, scope), scope, clock = { 1_000 })
+        slowTimer.bind(container.sessions.create("3x3", "333"), SolveMode.PRACTICE, AppSettings())
+        assertTrue(slowTimer.waitingForScramble())
+        slowTimer.spaceDown(t); t += 400.ms
+        slowTimer.onFrame(t)
+        assertTrue(slowTimer.state is TimerState.Idle, "ignored while generating, was ${slowTimer.state}")
+        slowTimer.spaceUp(t)
+
+        gate.countDown(); settle()
+        assertEquals("R U R'", slowTimer.scramble?.text)
+        slowTimer.spaceDown(t); t += 400.ms
+        slowTimer.onFrame(t)
+        assertTrue(slowTimer.state is TimerState.Armed)
+
+        // Events without a scrambler start right away.
+        slowTimer.cancel()
+        slowTimer.bind(container.sessions.create("Other", "fto"), SolveMode.PRACTICE, AppSettings())
+        assertTrue(!slowTimer.waitingForScramble())
     }
 
     @Test fun `escape-style cancel discards a running solve`() = runBlocking {

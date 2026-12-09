@@ -48,6 +48,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import io.github.pdesous4.cubetrace.core.timer.TimerState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -69,7 +73,7 @@ fun AppShell(state: AppState) {
     val screen = state.screen
 
     CubeTraceTheme(settings.theme) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.fillMaxSize().stopTimerOnClick(state), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize()) {
                 TopBar(state)
                 HorizontalDivider()
@@ -90,6 +94,23 @@ fun AppShell(state: AppState) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * While a solve is running, a click anywhere stops it (like any key) and is swallowed, so it
+ * can't also switch tabs, sessions or modes, which would throw the running solve away.
+ */
+private fun Modifier.stopTimerOnClick(state: AppState): Modifier = pointerInput(state) {
+    awaitPointerEventScope {
+        while (true) {
+            // Initial pass: this sees the press before the buttons underneath do.
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.type == PointerEventType.Press && state.timer.state is TimerState.Running) {
+                state.timer.stopRunning(System.nanoTime())
+                event.changes.forEach { it.consume() }
             }
         }
     }

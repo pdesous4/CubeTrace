@@ -50,6 +50,10 @@ compose.desktop {
         jvmArgs += "--enable-native-access=ALL-UNNAMED"
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
+            // The bundled runtime only has the JDK modules listed here. java.sql is needed by
+            // SQLite; without it the installed app crashes on launch. Re-check with
+            // ./gradlew :desktop:suggestRuntimeModules after adding dependencies.
+            modules("java.instrument", "java.sql", "jdk.unsupported")
             packageName = "CubeTrace"
             packageVersion = "0.1.0"
             description = "Rubik's cube timer and stats"

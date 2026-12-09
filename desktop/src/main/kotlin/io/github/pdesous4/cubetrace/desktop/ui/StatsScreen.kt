@@ -98,10 +98,10 @@ private fun Tiles(summary: Summary, solves: List<Solve>, decimals: Int, compRoun
         Tile("Best single", formatTime(summary.best, decimals), at(bestSingle))
         if (compRounds != null) {
             // In comp, the ao5 that counts is a round's result, not any 5 solves in a row.
-            val finished = compRounds.filter { it.result != null }
-            val best = finished.withIndex().minByOrNull { it.value.result!! }
+            val finished = compRounds.filter { it.resultMs(decimals) != null }
+            val best = finished.withIndex().minByOrNull { it.value.resultMs(decimals)!! }
             Tile(
-                "Best round ao5", formatTime(best?.value?.result, decimals),
+                "Best round ao5", formatTime(best?.value?.resultMs(decimals), decimals),
                 best?.let { "round ${it.index + 1} of ${finished.size} · ${formatDate(it.value.round.completedAt)}" } ?: "no finished rounds",
             )
         }
@@ -168,7 +168,7 @@ private fun PbHistory(summary: Summary, solves: List<Solve>, decimals: Int) {
 
 @Composable
 private fun CompRounds(rounds: List<CompRoundWithSolves>, decimals: Int) {
-    val finished = rounds.mapNotNull { r -> r.result?.let { r to it } }
+    val finished = rounds.mapNotNull { r -> r.resultMs(decimals)?.let { r to it } }
     if (finished.isEmpty()) {
         Text("No finished rounds yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return

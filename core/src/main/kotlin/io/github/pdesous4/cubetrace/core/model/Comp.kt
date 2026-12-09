@@ -48,7 +48,13 @@ data class CompRound(
 
 /** A round with its solves, oldest first. */
 data class CompRoundWithSolves(val round: CompRound, val solves: List<Solve>) {
-    /** The round's ao5 in ms (+Infinity for DNF), or null if unfinished or abandoned. */
-    val result: Double?
-        get() = if (round.completedAt != null && solves.size == COMP_ROUND_SIZE) averageOf(solves.map { it.countedMs() }) else null
+    /** The round's ao5 in ms at the default 0.01 s precision. See [resultMs]. */
+    val result: Double? get() = resultMs(2)
+
+    /**
+     * The round's ao5 in ms (+Infinity for DNF), with singles counted at [decimals] places
+     * (see [Solve.countedMs]), or null if unfinished or abandoned.
+     */
+    fun resultMs(decimals: Int): Double? =
+        if (round.completedAt != null && solves.size == COMP_ROUND_SIZE) averageOf(solves.map { it.countedMs(decimals) }) else null
 }

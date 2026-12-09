@@ -123,13 +123,16 @@ data class SessionStats(
     val summary: Summary,
     /** Every solve of the current mode for the solves table, retries included. */
     val rows: List<SolveRow>,
+    /** The precision [summary] was computed at. */
+    val decimals: Int,
 )
 
 /** App-wide UI state: settings, sessions, the current session and mode, and the timer. */
 class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     var screen by mutableStateOf(Screen.TIMER)
 
-    val timer = TimerController(container, ScrambleQueue(TNoodleScrambler(), scope), scope)
+    // sessionStats is declared below; the lambda only reads it after construction.
+    val timer = TimerController(container, ScrambleQueue(TNoodleScrambler(), scope), scope, currentStats = { sessionStats.value })
 
     /** Import, export and backups. */
     val data = ImportExport(container)
@@ -183,7 +186,7 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     private fun statsOf(solves: Flow<List<Solve>>): Flow<SessionStats> =
         combine(solves, statsFilter, settings.map { it.decimals }.distinctUntilChanged()) { all, filter, decimals ->
             val counted = filter.apply(all)
-            SessionStats(counted, summarize(counted, decimals), solveRows(all, filter, decimals))
+            SessionStats(counted, summarize(counted, decimals), solveRows(all, filter, decimals), decimals)
         }.flowOn(Dispatchers.Default)
 
     /** Stats of the current session alone. The timer always shows these. */

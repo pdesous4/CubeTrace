@@ -12,11 +12,21 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import io.github.pdesous4.cubetrace.core.model.AppSettings
 import io.github.pdesous4.cubetrace.core.model.COMP_ROUND_SIZE
+import io.github.pdesous4.cubetrace.core.model.CompRoundWithSolves
 import io.github.pdesous4.cubetrace.core.model.ModeRules
 import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.SolveMode
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
+import io.github.pdesous4.cubetrace.core.stats.NewPb
+import io.github.pdesous4.cubetrace.core.stats.SolveFilter
+import io.github.pdesous4.cubetrace.core.stats.beatsRounds
+import io.github.pdesous4.cubetrace.core.stats.newPbs
+import io.github.pdesous4.cubetrace.core.stats.summarize
+import io.github.pdesous4.cubetrace.desktop.SessionStats
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import io.github.pdesous4.cubetrace.core.timer.TimerConfig
 import io.github.pdesous4.cubetrace.core.timer.TimerEffect
 import io.github.pdesous4.cubetrace.core.timer.TimerState
@@ -28,6 +38,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** The PBs one saved solve set. [id] changes per event so the celebration restarts. */
+data class PbEvent(val id: Long, val pbs: List<NewPb>)
+
 /**
  * Connects the pure [TimerStateMachine] to keys, the clock, scrambles and storage.
  * All methods run on the UI thread; storage calls hop to IO inside the repositories.
@@ -37,6 +50,8 @@ class TimerController(
     private val scrambles: ScrambleQueue,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The stats already computed for the current session and mode, reused as the "before" side of PB checks. */
+    private val currentStats: () -> SessionStats? = { null },
 ) {
     private val machine = TimerStateMachine()
 
@@ -65,6 +80,31 @@ class TimerController(
     /** A just-deleted solve, kept so it can be restored. */
     var deleted: Solve? by mutableStateOf(null)
         private set
+
+    /** PBs the last saved solve set, for the celebration. Cleared when the context changes or it's dismissed. */
+    var pbEvent: PbEvent? by mutableStateOf(null)
+        private set
+    private var pbCounter = 0L
+
+    /**
+     * Bumped whenever a PB still being computed would be stale: a new solve or inspection, a
+     * session or mode change, or an edit or delete of the last solve. A result whose save saw an
+     * older value is dropped.
+     */
+    private var pbEpoch = 0L
+
+    private fun invalidatePb() {
+        pbEpoch++
+        pbEvent = null
+    }
+
+    /** Ends the celebration [id], once it has played or left the screen. A newer one is kept. */
+    fun dismissPbEvent(id: Long) {
+        if (pbEvent?.id == id) pbEvent = null
+    }
+
+    /** Saves run one at a time, so each reads the session with the previous save already in it. */
+    private val saveLock = Mutex()
 
     /**
      * Scrambles from somewhere other than TNoodle for one session id, e.g. calibration's last
@@ -116,6 +156,7 @@ class TimerController(
             spaceHeld = false
             lastSolve = null
             deleted = null
+            invalidatePb()
             retrying = null
             stashed = null
             session?.let { scrambles.warmUp(it.event) }
@@ -214,7 +255,10 @@ class TimerController(
                 Beeper.beep(if (effect.elapsedMs >= 12_000) 1_175.0 else 880.0)
                 cueFlashUntil = System.nanoTime() + 300_000_000
             }
-            is TimerEffect.Started, is TimerEffect.InspectionStarted -> elapsedMs = 0
+            is TimerEffect.Started, is TimerEffect.InspectionStarted -> {
+                elapsedMs = 0
+                invalidatePb() // a new solve ends the celebration
+            }
             is TimerEffect.Finished -> {
                 elapsedMs = effect.result.timeMs
                 save(effect.result.timeMs, effect.result.penalty)
@@ -232,24 +276,70 @@ class TimerController(
         val retryOf = retrying?.let { it.retryOf ?: it.id }
         retrying = null
         deleted = null
+        val filter = SolveFilter(mode = mode, includeRetries = settings.includeRetries)
+        val decimals = settings.decimals
+        val epoch = ++pbEpoch
         scope.launch {
-            val roundId = if (mode == SolveMode.COMP) container.rounds.openOrStart(session.id, session.event).id else null
-            val solve = Solve(
-                timeMs = timeMs, penalty = penalty, solvedAt = clock(), scramble = scrambleText,
-                event = session.event, mode = mode, roundId = roundId, retryOf = retryOf,
-            )
-            container.solves.add(session.id, solve)
-            if (roundId != null && container.rounds.solveIds(roundId).size >= COMP_ROUND_SIZE) {
-                container.rounds.complete(roundId)
+            val (prior, solve, completed) = saveLock.withLock {
+                val prior = container.solves.observeSession(session.id).first()
+                val roundId = if (mode == SolveMode.COMP) container.rounds.openOrStart(session.id, session.event).id else null
+                val solve = Solve(
+                    timeMs = timeMs, penalty = penalty, solvedAt = clock(), scramble = scrambleText,
+                    event = session.event, mode = mode, roundId = roundId, retryOf = retryOf,
+                )
+                container.solves.add(session.id, solve)
+                var completed = false
+                if (roundId != null && container.rounds.solveIds(roundId).size >= COMP_ROUND_SIZE) {
+                    container.rounds.complete(roundId)
+                    completed = true
+                }
+                Triple(prior, solve, completed)
             }
+            // The user may have switched session or mode meanwhile; the solve is saved but isn't theirs to edit here.
+            if (this@TimerController.session?.id != session.id || this@TimerController.mode != mode) return@launch
             lastSolve = solve
+            // Off the UI thread like the stats, in case the before-summary has to be computed.
+            val pbs = withContext(Dispatchers.Default) {
+                findPbs(session.id, prior, solve, filter, decimals, if (completed) solve.roundId else null)
+            }
+            if (pbs.isNotEmpty() && pbEpoch == epoch) pbEvent = PbEvent(++pbCounter, pbs)
         }
         loadNextScramble()
+    }
+
+    /**
+     * The PBs [solve] set. Practice checks singles and rolling averages of the mode's stats.
+     * Comp checks singles and round ao5s, since its consecutive solves span rounds and
+     * a rolling average across them isn't a round result. [completedRoundId] is set when
+     * [solve] finished its round.
+     */
+    private suspend fun findPbs(
+        sessionId: String, prior: List<Solve>, solve: Solve, filter: SolveFilter, decimals: Int, completedRoundId: String?,
+    ): List<NewPb> {
+        val pbs = mutableListOf<NewPb>()
+        if (filter.matches(solve)) {
+            val counted = filter.apply(prior)
+            // Reuse the screen's summary when it covers exactly these solves; otherwise compute it.
+            val before = currentStats()?.takeIf { it.decimals == decimals && it.solves == counted }?.summary
+                ?: summarize(counted, decimals)
+            val labels = if (solve.mode == SolveMode.COMP) setOf("single") else null
+            pbs += newPbs(before, solve.countedMs(decimals), labels)
+        }
+        if (completedRoundId != null) {
+            val byRound = (prior + solve).groupBy { it.roundId }
+            val results = container.rounds.observeSession(sessionId).first()
+                .map { r -> r.id to CompRoundWithSolves(r, byRound[r.id].orEmpty()).resultMs(decimals) }
+            val finished = results.firstOrNull { it.first == completedRoundId }?.second
+            val earlier = results.filter { it.first != completedRoundId }.mapNotNull { it.second }
+            if (beatsRounds(finished, earlier)) pbs += NewPb("round ao5", finished!!)
+        }
+        return pbs
     }
 
     fun setPenalty(penalty: Penalty) {
         val solve = lastSolve ?: return
         if (!isIdle()) return
+        invalidatePb() // the celebrated time may no longer be a PB
         scope.launch {
             container.solves.setPenalty(solve.id, penalty)
             lastSolve = solve.copy(penalty = penalty)
@@ -271,6 +361,7 @@ class TimerController(
     fun deleteLast() {
         val solve = lastSolve ?: return
         if (!isIdle()) return
+        invalidatePb()
         scope.launch {
             try {
                 container.solves.delete(solve.id)
@@ -317,11 +408,15 @@ class TimerController(
 
     /** Keeps the last-solve display in sync with an edit made elsewhere (e.g. the solves table). */
     fun solveEdited(updated: Solve) {
-        if (lastSolve?.id == updated.id) lastSolve = updated
+        if (lastSolve?.id != updated.id) return
+        if (lastSolve?.penalty != updated.penalty) invalidatePb()
+        lastSolve = updated
     }
 
     fun solveDeleted(id: String) {
-        if (lastSolve?.id == id) lastSolve = null
+        if (lastSolve?.id != id) return
+        invalidatePb()
+        lastSolve = null
     }
 
     private fun isIdle() = state is TimerState.Idle || state is TimerState.Stopped

@@ -1,9 +1,23 @@
 package io.github.pdesous4.cubetrace.desktop.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.key
+import io.github.pdesous4.cubetrace.core.stats.NewPb
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,6 +100,10 @@ fun TimerScreen(state: AppState) {
 
     // While timing, show only the time.
     val active = timer.state.let { it !is TimerState.Idle && it !is TimerState.Stopped }
+    val roundsWithSolves = remember(rounds, allSolves, mode) {
+        if (mode != SolveMode.COMP) emptyList()
+        else allSolves.groupBy { it.roundId }.let { byRound -> rounds.map { r -> CompRoundWithSolves(r, byRound[r.id].orEmpty()) } }
+    }
 
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight().padding(end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -93,6 +111,7 @@ fun TimerScreen(state: AppState) {
             if (!active) ScrambleBar(timer)
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (!active && mode == SolveMode.COMP) RoundTracker(roundsWithSolves, settings.decimals)
                     TimeDisplay(timer, settings.decimals, settings.hideTime(mode))
                     if (!active) {
                         SolveActions(timer, mode, rounds)
@@ -106,6 +125,8 @@ fun TimerScreen(state: AppState) {
                         }
                     }
                 }
+                val pb = timer.pbEvent
+                if (!active && pb != null) key(pb.id) { PbBurst(pb.pbs, settings.decimals, onFinished = { timer.dismissPbEvent(pb.id) }, id = pb.id) }
             }
             if (!active) timer.scramble?.svg?.let { ScrambleImage(it) }
         }
@@ -113,7 +134,7 @@ fun TimerScreen(state: AppState) {
             Surface(Modifier.width(280.dp).fillMaxHeight(), tonalElevation = 1.dp, shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (mode == SolveMode.COMP) {
-                        CompPanel(state, rounds.map { r -> CompRoundWithSolves(r, allSolves.filter { it.roundId == r.id }) }, settings.decimals)
+                        CompPanel(state, roundsWithSolves, settings.decimals)
                     } else {
                         PracticePanel(summary, solves, settings.decimals)
                     }
@@ -305,7 +326,7 @@ private fun PracticePanel(summary: Summary?, solves: List<Solve>, decimals: Int)
 private fun CompPanel(state: AppState, rounds: List<CompRoundWithSolves>, decimals: Int) {
     Text("Comp", style = MaterialTheme.typography.titleMedium)
     val open = rounds.lastOrNull { it.round.isOpen }
-    val finished = rounds.filter { it.result != null }
+    val finished = rounds.filter { it.resultMs(decimals) != null }
     val roundNumber = rounds.count { it.round.abandonedAt == null && !it.round.isOpen } + 1
     Text("Round $roundNumber · solve ${(open?.solves?.size ?: 0) + 1}/$COMP_ROUND_SIZE", style = MaterialTheme.typography.titleSmall)
     open?.solves?.forEachIndexed { i, s ->
@@ -344,14 +365,14 @@ private fun CompPanel(state: AppState, rounds: List<CompRoundWithSolves>, decima
         return
     }
     StatLine("Rounds", "${finished.size}")
-    StatLine("Best ao5", formatTime(finished.minOf { it.result!! }, decimals))
+    StatLine("Best ao5", formatTime(finished.minOf { it.resultMs(decimals)!! }, decimals))
     Text("Recent rounds", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     finished.takeLast(6).asReversed().forEach { r ->
         val sorted = r.solves.sortedBy { it.effectiveMs }
         val best = sorted.first()
         val worst = sorted.last()
         Column {
-            Text(formatTime(r.result, decimals), fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+            Text(formatTime(r.resultMs(decimals), decimals), fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
             Text(
                 r.solves.joinToString("  ") { s ->
                     val t = formatSolve(s.timeMs, s.penalty, decimals)
@@ -364,6 +385,135 @@ private fun CompPanel(state: AppState, rounds: List<CompRoundWithSolves>, decima
         }
     }
 }
+
+private val PlusTwoColor = Color(0xFFE5A00D)
+private val PbGold = Color(0xFFF5B82E)
+private val BurstColors = listOf(PbGold, Color(0xFFFF7A59), ArmedColor, Color(0xFF4DA3FF), Color(0xFFE15FD0))
+
+/**
+ * The comp round at a glance: one slot per solve, the next one highlighted, and a clear
+ * "complete" state with the ao5 once all five are in. Shows the latest round of the session.
+ */
+@Composable
+private fun RoundTracker(rounds: List<CompRoundWithSolves>, decimals: Int) {
+    val colors = MaterialTheme.colorScheme
+    val latest = rounds.lastOrNull()?.takeIf { it.round.abandonedAt == null }
+    val solves = latest?.solves.orEmpty().take(COMP_ROUND_SIZE)
+    // Complete only with all five solves in hand, so the ao5 always has a value.
+    val result = latest?.let { CompRoundWithSolves(it.round, solves).resultMs(decimals) }
+    val complete = result != null
+    val completedCount = rounds.count { it.round.completedAt != null }
+    val accent = if (complete) ArmedColor else colors.primary
+
+    Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val header = if (complete) "✓ Round $completedCount complete · ao5 ${formatTime(result, decimals)}"
+        else "Round ${completedCount + (if (latest?.round?.completedAt != null) 0 else 1)} · ${solves.size} of $COMP_ROUND_SIZE solves"
+        Text(header, fontWeight = FontWeight.SemiBold, color = if (complete) ArmedColor else colors.onSurfaceVariant)
+        LinearProgressIndicator(
+            progress = { solves.size / COMP_ROUND_SIZE.toFloat() },
+            modifier = Modifier.fillMaxWidth(),
+            color = accent,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (i in 0 until COMP_ROUND_SIZE) {
+                RoundSlot(
+                    number = i + 1,
+                    solve = solves.getOrNull(i),
+                    isNext = !complete && i == solves.size,
+                    decimals = decimals,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoundSlot(number: Int, solve: Solve?, isNext: Boolean, decimals: Int, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val tone: Color? = when (solve?.penalty) {
+        null -> null
+        Penalty.OK -> ArmedColor
+        Penalty.PLUS2 -> PlusTwoColor
+        Penalty.DNF -> HoldColor
+    }
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        modifier.height(72.dp).clip(shape)
+            .background(tone?.copy(alpha = 0.12f) ?: Color.Transparent)
+            .border(if (isNext) 2.dp else 1.dp, tone ?: if (isNext) colors.primary else colors.outlineVariant, shape)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("$number", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+        when {
+            solve != null -> Text(
+                formatSolve(solve.timeMs, solve.penalty, decimals),
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                maxLines = 1,
+            )
+            isNext -> Text("next", color = colors.primary, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/**
+ * A short celebration when a saved solve sets a PB: particles burst from the time and a badge
+ * names what was beaten. Plays once (about 2.6 s), then calls [onFinished]. [id] seeds the particles.
+ */
+@Composable
+private fun PbBurst(pbs: List<NewPb>, decimals: Int, onFinished: () -> Unit, id: Long) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, tween(durationMillis = 2600, easing = LinearEasing))
+        onFinished()
+    }
+    // Plays once: leaving the screen (holding space, Esc, another tab) ends it rather than replaying it later.
+    DisposableEffect(Unit) { onDispose(onFinished) }
+    val p = progress.value
+    val badgeAlpha = if (p < 0.7f) 1f else ((1f - p) / 0.3f).coerceIn(0f, 1f)
+    val pop = (p / 0.12f).coerceIn(0f, 1f)
+    val scale = 0.7f + 0.3f * (1f - (1f - pop) * (1f - pop))
+    Box(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize()) {
+            // Recreated each frame with the same seed, so the particles hold their paths across frames.
+            val rnd = Random(id)
+            val cx = size.width / 2f
+            val cy = size.height * 0.42f
+            val reach = minOf(size.width, size.height) * 0.55f
+            val spread = 1f - (1f - p) * (1f - p)
+            val fade = (1f - p).coerceIn(0f, 1f)
+            repeat(70) {
+                val angle = rnd.nextFloat() * 2f * PI.toFloat()
+                val dist = reach * (0.3f + 0.7f * rnd.nextFloat()) * spread
+                val drop = p * p * 160.dp.toPx() * rnd.nextFloat()
+                val radius = (3f + 4f * rnd.nextFloat()).dp.toPx()
+                val color = BurstColors[rnd.nextInt(BurstColors.size)]
+                drawCircle(color, radius, Offset(cx + cos(angle) * dist, cy + sin(angle) * dist + drop), alpha = fade)
+            }
+        }
+        Column(
+            Modifier.align(Alignment.TopCenter).padding(top = 8.dp).graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = badgeAlpha
+            },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("NEW PB", color = PbGold, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+            Text(
+                pbs.joinToString("  ·  ") { "${pbLabel(it.label)} ${formatTime(it.valueMs, decimals)}" },
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+private fun pbLabel(label: String): String = if (label.startsWith("ao")) label else label.replaceFirstChar { it.uppercase() }
 
 @Composable
 private fun StatLine(label: String, value: String) {

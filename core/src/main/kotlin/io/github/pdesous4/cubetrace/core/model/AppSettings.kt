@@ -2,6 +2,7 @@ package io.github.pdesous4.cubetrace.core.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -48,8 +49,19 @@ data class AppSettings(
     companion object {
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
-        /** Parses stored settings, falling back to defaults if the value is missing or invalid. */
-        fun fromJson(text: String?): AppSettings =
-            text?.let { runCatching { json.decodeFromString(serializer(), it) }.getOrNull() } ?: AppSettings()
+        /**
+         * Parses stored settings. A missing or unreadable value gives the defaults; a field with a
+         * bad value (out of range, unknown option) falls back to its default alone, keeping the rest.
+         */
+        fun fromJson(text: String?): AppSettings {
+            if (text == null) return AppSettings()
+            runCatching { json.decodeFromString(serializer(), text) }.getOrNull()?.let { return it }
+            val obj = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return AppSettings()
+            // Each field is tried on its own (the others default), so only the bad ones are dropped.
+            val good = obj.filter { (key, value) ->
+                runCatching { json.decodeFromJsonElement(serializer(), JsonObject(mapOf(key to value))) }.isSuccess
+            }
+            return runCatching { json.decodeFromJsonElement(serializer(), JsonObject(good)) }.getOrDefault(AppSettings())
+        }
     }
 }

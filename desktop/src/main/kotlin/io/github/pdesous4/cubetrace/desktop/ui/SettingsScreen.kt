@@ -72,7 +72,7 @@ fun SettingsScreen(settings: AppSettings, update: ((AppSettings) -> AppSettings)
 
         Section("Sample data") {
             Text(
-                "Adds a \"Sample 3x3\" session with 1,500 made-up solves (about 30 s improving to 15 s) to try out the stats and charts. Delete it from Manage sessions when you're done.",
+                "Adds a \"Sample 3x3\" session with 1,500 made-up solves (about 30 s improving to 15 s) to try out the stats and charts. Delete it from the session list (⋯ → Delete…) when you're done.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedButton(onClick = onAddSample) { Text("Add sample session") }

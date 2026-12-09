@@ -241,7 +241,17 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
         scope.launch {
             sessionCounts.collect { counts ->
                 val run = calibration ?: return@collect
-                if (run.progress(counts) >= run.step.needed) nextCalibrationStep()
+                if (run.progress(counts) < run.step.needed) return@collect
+                // DNFs don't count toward the target: ask for one more solve per DNF.
+                val have = Calibration.counts(data.references())[run.step.category] ?: 0
+                val short = Calibration.remaining(run.step.category, have)
+                if (calibration !== run) return@collect // changed meanwhile
+                if (short > 0) {
+                    val steps = run.steps.toMutableList().also { it[run.index] = run.step.copy(needed = run.step.needed + short) }
+                    calibration = run.copy(steps = steps)
+                } else {
+                    nextCalibrationStep()
+                }
             }
         }
         // First launch: start with a 3x3 session.

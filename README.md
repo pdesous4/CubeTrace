@@ -19,12 +19,12 @@ computer.
 
 - Timer with hold-to-arm, WCA inspection with 8 s/12 s cues, keyboard shortcuts for penalties, delete, undo and retry
 - Official WCA scrambles for all 13 events (TNoodle) with a scramble preview
-- Practice and comp modes: comp has forced inspection, no retries or deletes, and ao5 rounds
+- Practice and comp modes: comp has forced inspection, no retries, deletes only within the current round, and ao5 rounds
 - Stats: single, mo3, ao5/12/50/100/1000 (current and best) with WCA trimming and DNF rules, PB history
 - Progress chart drawn by hand on Compose Canvas: singles, ao12 and ao100, outlier clipping, crosshair tooltip
 - Solves table with search, penalty filter, sorting, editing and "retry this scramble"
 - Import from csTimer (export file or CSV), Twisty Timer and generic CSV, with a preview and duplicate skipping
-- Export to JSON (lossless) and CSV; automatic daily backups
+- Export to JSON (lossless, comp rounds included) and CSV; automatic daily backups; deleted sessions can be restored
 
 **Planned:** histogram and session comparison, phase splits (manual, audio cues, smart cubes).
 

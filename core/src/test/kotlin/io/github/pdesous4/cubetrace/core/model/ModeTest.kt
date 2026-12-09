@@ -61,5 +61,8 @@ class ModeTest {
         assertEquals(AppSettings(), AppSettings.fromJson("{bad"))
         assertEquals(AppSettings(), AppSettings.fromJson("""{"armDelayMs": 5}"""), "out-of-range values fall back")
         assertEquals(ThemeMode.LIGHT, AppSettings.fromJson("""{"theme":"LIGHT","futureField":1}""").theme)
+        // One bad value only resets that setting.
+        val partly = AppSettings.fromJson("""{"armDelayMs": 5, "theme": "LIGHT", "decimals": 3, "currentMode": "NOPE"}""")
+        assertEquals(AppSettings(theme = ThemeMode.LIGHT, decimals = 3), partly)
     }
 }

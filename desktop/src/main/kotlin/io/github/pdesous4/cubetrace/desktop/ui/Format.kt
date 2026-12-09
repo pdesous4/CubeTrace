@@ -3,6 +3,7 @@ package io.github.pdesous4.cubetrace.desktop.ui
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val DateTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 private val DateOnly = DateTimeFormatter.ofPattern("MMM d, yyyy")
@@ -24,18 +25,19 @@ fun formatDuration(ms: Double): String {
     return if (h > 0) "${h}h ${m}m" else "${m}m ${s}s"
 }
 
-/** Axis label for a time in ms: "15", "12.5", "1:30". */
+/** Axis label for a time in ms: "15", "12.5", "1:30", "1:02.5". */
 fun formatAxisTime(ms: Double): String {
     val sec = ms / 1000
     if (sec >= 60) {
         val m = (sec / 60).toInt()
-        val s = sec - m * 60
-        return "$m:" + trimNumber(s).padStart(2, '0')
+        val s = trimNumber(sec - m * 60)
+        return "$m:" + if (s.substringBefore('.').length < 2) "0$s" else s
     }
     return trimNumber(sec)
 }
 
-private fun trimNumber(v: Double): String = "%.2f".format(v).trimEnd('0').trimEnd('.')
+// Locale.ROOT: times always use a dot, as everywhere else in the app (not "12,5" on a French system).
+private fun trimNumber(v: Double): String = String.format(Locale.ROOT, "%.2f", v).trimEnd('0').trimEnd('.')
 
 /** Percentage like "3.2%". */
 fun formatPercent(part: Int, total: Int): String = if (total == 0) "—" else "%.1f%%".format(100.0 * part / total)

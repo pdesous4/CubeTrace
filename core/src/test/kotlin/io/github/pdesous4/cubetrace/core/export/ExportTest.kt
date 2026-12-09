@@ -32,6 +32,7 @@ class ExportTest {
         assertEquals("3x3 main", back.name)
         assertEquals("333", back.event)
         assertEquals(session.solves, back.solves.map { it.copy(source = it.source) })
+        assertEquals(listOf(round), back.rounds)
     }
 
     @Test fun `CSV export reads back with the same times, penalties, comments and dates`() {
@@ -81,6 +82,49 @@ class ImportPlanTest {
         assertEquals("kept", linked.retryOf)
         // Original missing: the link is dropped.
         assertNull(planImport(listOf(retry), emptyList()).toAdd.single().retryOf)
+    }
+
+    private fun round(id: String, startedAt: Long, completedAt: Long? = null, abandonedAt: Long? = null) =
+        CompRound(id, "file", "333", startedAt, completedAt, abandonedAt)
+
+    private fun comp(roundId: String, at: Long) = Solve(timeMs = 10_000 + at, solvedAt = at, mode = SolveMode.COMP, roundId = roundId)
+
+    @Test fun `comp solves stay comp when their round comes with them`() {
+        val solves = List(5) { comp("r1", it.toLong()) }
+        val plan = planImport(solves, emptyList(), listOf(round("r1", 0, completedAt = 4)))
+        val created = plan.rounds.single()
+        assertEquals(true, created.id != "r1", "the round gets a fresh id")
+        assertEquals(4L, created.completedAt)
+        assertEquals(List(5) { SolveMode.COMP }, plan.toAdd.map { it.mode })
+        assertEquals(List(5) { created.id }, plan.toAdd.map { it.roundId })
+    }
+
+    @Test fun `a round the session already has is left alone`() {
+        val solves = List(5) { comp("r1", it.toLong()) }
+        val rounds = listOf(round("r1", 0, completedAt = 4))
+        val first = planImport(solves, emptyList(), rounds)
+        // Later the user deleted the last solve of that round; the backup still has it.
+        val existing = first.toAdd.dropLast(1)
+        val again = planImport(solves, existing, rounds, first.rounds)
+        assertEquals(emptyList(), again.toAdd, "no solve goes back into a round the session already has")
+        assertEquals(emptyList(), again.rounds)
+        assertEquals(5, again.duplicates)
+    }
+
+    @Test fun `at most one open round, and only as the newest`() {
+        val solves = listOf(comp("old", 1), comp("new", 10))
+        val rounds = listOf(round("old", 1), round("new", 10)) // both open in the file
+        val plan = planImport(solves, emptyList(), rounds)
+        val (old, new) = plan.rounds
+        assertEquals(1L, old.abandonedAt, "abandoned at its last solve")
+        assertEquals(true, new.isOpen)
+
+        // The session already has an open round: the imported one can't be open too.
+        val existingOpen = CompRound("mine", "s", "333", startedAt = 5)
+        assertEquals(10L, planImport(solves, emptyList(), rounds, listOf(existingOpen)).rounds.last().abandonedAt)
+        // Or a newer round: an older imported round can't become the open one.
+        val existingNewer = CompRound("mine", "s", "333", startedAt = 50, completedAt = 60)
+        assertEquals(10L, planImport(solves, emptyList(), rounds, listOf(existingNewer)).rounds.last().abandonedAt)
     }
 }
 

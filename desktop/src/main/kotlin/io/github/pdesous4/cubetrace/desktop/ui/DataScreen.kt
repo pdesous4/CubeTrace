@@ -122,7 +122,8 @@ fun DataScreen(state: AppState) {
         Section("Import") {
             Text(
                 "csTimer (export file or CSV), Twisty Timer backups, CubeTrace exports and backups, or any CSV with a time column. " +
-                    "Solves already in a session are skipped, so importing the same file twice is safe. Imported solves are practice solves.",
+                    "Solves already in a session are skipped, so importing the same file twice is safe. Imported solves are practice solves, " +
+                    "except comp solves and rounds from CubeTrace exports and backups, which stay comp.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

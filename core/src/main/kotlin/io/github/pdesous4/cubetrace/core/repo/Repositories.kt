@@ -64,8 +64,11 @@ interface SolveRepository {
 
     suspend fun add(sessionId: String, solve: Solve)
 
-    /** Adds many solves in one transaction (imports). */
-    suspend fun addAll(sessionId: String, solves: List<Solve>)
+    /**
+     * Adds many solves in one transaction (imports), after creating the comp [rounds] they
+     * belong to in the same session (their own session ids are ignored).
+     */
+    suspend fun addAll(sessionId: String, solves: List<Solve>, rounds: List<CompRound> = emptyList())
 
     suspend fun setPenalty(id: String, penalty: Penalty)
 

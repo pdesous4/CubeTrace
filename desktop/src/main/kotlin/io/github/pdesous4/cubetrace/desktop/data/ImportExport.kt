@@ -42,12 +42,14 @@ class ImportExport(private val container: AppContainer, private val clock: () ->
         }
 
     /** What importing [found] into [target] would add and skip. */
-    suspend fun plan(found: Session, target: ImportTarget): ImportPlan {
-        val existing = when (target) {
-            is ImportTarget.New -> emptyList()
-            is ImportTarget.Existing -> container.solves.observeSession(target.sessionId).first()
-        }
-        return planImport(found.solves, existing)
+    suspend fun plan(found: Session, target: ImportTarget): ImportPlan = when (target) {
+        is ImportTarget.New -> planImport(found.solves, emptyList(), found.rounds)
+        is ImportTarget.Existing -> planImport(
+            found.solves,
+            container.solves.observeSession(target.sessionId).first(),
+            found.rounds,
+            container.rounds.observeSession(target.sessionId).first(),
+        )
     }
 
     /** Imports [found] into [target]; returns how many solves were added. */
@@ -59,7 +61,11 @@ class ImportExport(private val container: AppContainer, private val clock: () ->
             is ImportTarget.Existing -> target.sessionId
         }
         val event = container.sessions.get(sessionId)?.event
-        container.solves.addAll(sessionId, plan.toAdd.map { it.copy(event = it.event ?: event) })
+        container.solves.addAll(
+            sessionId,
+            plan.toAdd.map { it.copy(event = it.event ?: event) },
+            plan.rounds.map { it.copy(event = it.event ?: event) },
+        )
         return plan.toAdd.size
     }
 

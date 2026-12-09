@@ -66,6 +66,38 @@ class ImportExportTest {
         assertEquals(Penalty.DNF, back[1].penalty)
     }
 
+    @Test fun `restoring a backup keeps comp solves and their rounds, and re-importing adds nothing`() = runBlocking {
+        val s = container.sessions.create("Main", "333")
+        container.solves.add(s.id, Solve(timeMs = 9_000, solvedAt = 1))
+        val done = container.rounds.openOrStart(s.id, "333")
+        repeat(5) { container.solves.add(s.id, Solve(timeMs = 10_000L + it, solvedAt = 10L + it, mode = SolveMode.COMP, roundId = done.id)) }
+        container.rounds.complete(done.id)
+        val open = container.rounds.openOrStart(s.id, "333")
+        container.solves.add(s.id, Solve(timeMs = 12_000, solvedAt = 20, mode = SolveMode.COMP, roundId = open.id))
+        val exported = file("backup.json", data.exportAllJson())
+
+        val fresh = AppContainer(Databases.inMemory())
+        val restore = ImportExport(fresh)
+        val found = restore.read(exported).single()
+        assertEquals(7, restore.import(found, ImportTarget.New(found.name, found.event!!)))
+        val session = fresh.sessions.observeAll().first().single()
+        val back = fresh.solves.observeSession(session.id).first()
+        assertEquals(listOf(SolveMode.PRACTICE) + List(6) { SolveMode.COMP }, back.map { it.mode })
+        val rounds = fresh.rounds.observeSession(session.id).first()
+        assertEquals(2, rounds.size)
+        assertEquals(5, back.count { it.roundId == rounds[0].id })
+        assertEquals(container.rounds.observeSession(s.id).first()[0].completedAt, rounds[0].completedAt, "keeps its finish time")
+        assertEquals(rounds[1].id, fresh.rounds.openRound(session.id)?.id, "the unfinished round can be continued")
+
+        // Importing the same backup again changes nothing.
+        val again = restore.read(exported).single()
+        val plan = restore.plan(again, ImportTarget.Existing(session.id))
+        assertEquals(0, plan.toAdd.size)
+        assertEquals(7, plan.duplicates)
+        assertEquals(0, restore.import(again, ImportTarget.Existing(session.id)))
+        assertEquals(2, fresh.rounds.observeSession(session.id).first().size)
+    }
+
     @Test fun `backups are written once a day and pruned to the newest few`() = runBlocking {
         assertNull(data.backupIfDue(), "nothing to back up without solves")
         val s = container.sessions.create("Main", "333")

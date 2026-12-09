@@ -97,13 +97,14 @@ fun exportJson(sessions: List<Session>, rounds: Map<String, List<CompRound>> = e
 fun looksLikeCubeTrace(root: JsonElement): Boolean =
     root is JsonObject && (root["format"] as? JsonPrimitive)?.content in setOf(EXPORT_FORMAT, LEGACY_EXPORT_FORMAT)
 
-/** Reads a CubeTrace JSON export back into sessions (solves keep their ids, modes and retry links). */
+/** Reads a CubeTrace JSON export back into sessions (solves keep their ids, modes, comp rounds and retry links). */
 fun parseCubeTrace(root: JsonElement): List<Session> {
     val file = json.decodeFromJsonElement(ExportFile.serializer(), root)
     return file.sessions.map { s ->
         Session(
             id = s.id, name = s.name, event = s.event, source = "CubeTrace", solves = s.solves.map { it.toSolve() },
             category = Categories.normalize(s.category),
+            rounds = s.rounds.map { CompRound(it.id, s.id, s.event, it.startedAt, it.completedAt, it.abandonedAt) },
         )
     }
 }

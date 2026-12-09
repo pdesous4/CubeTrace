@@ -34,6 +34,11 @@ insert:
 INSERT INTO comp_round (id, session_id, event, started_at, created_at, updated_at)
 VALUES (:id, :sessionId, :event, :now, :now, :now);
 
+-- A round restored from a CubeTrace export, with its original timestamps.
+insertImported:
+INSERT INTO comp_round (id, session_id, event, started_at, completed_at, abandoned_at, created_at, updated_at)
+VALUES (:id, :sessionId, :event, :startedAt, :completedAt, :abandonedAt, :now, :now);
+
 complete:
 UPDATE comp_round SET completed_at = :now, updated_at = :now WHERE id = :id;
 

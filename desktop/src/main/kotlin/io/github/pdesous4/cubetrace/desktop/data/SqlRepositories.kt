@@ -114,9 +114,15 @@ class SqlSolveRepository(
         db.transaction { insert(sessionId, solve, clock()) }
     }
 
-    override suspend fun addAll(sessionId: String, solves: List<Solve>) = withContext(io) {
+    override suspend fun addAll(sessionId: String, solves: List<Solve>, rounds: List<CompRound>) = withContext(io) {
         val now = clock()
-        db.transaction { solves.forEach { insert(sessionId, it, now) } }
+        db.transaction {
+            // Rounds first: solves reference them.
+            for (r in rounds) {
+                db.compRoundQueries.insertImported(r.id, sessionId, r.event, r.startedAt, r.completedAt, r.abandonedAt, now)
+            }
+            solves.forEach { insert(sessionId, it, now) }
+        }
     }
 
     private fun insert(sessionId: String, s: Solve, now: Long) {

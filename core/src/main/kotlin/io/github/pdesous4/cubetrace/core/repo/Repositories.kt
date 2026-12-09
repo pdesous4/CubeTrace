@@ -91,7 +91,7 @@ interface CompRoundRepository {
     /** The session's unfinished round, if any. There is at most one. */
     suspend fun openRound(sessionId: String): CompRound?
 
-    /** Returns the open round, or starts one. */
+    /** Returns the open round, or starts one. An open round that already has all its solves is completed first. */
     suspend fun openOrStart(sessionId: String, event: String): CompRound
 
     /** Ids of the round's solves, oldest first. */

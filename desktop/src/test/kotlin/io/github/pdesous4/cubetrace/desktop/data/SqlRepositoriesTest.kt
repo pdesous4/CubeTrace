@@ -160,6 +160,18 @@ class SqlRepositoriesTest {
         assertNull(rounds.openRound(s.id))
     }
 
+    @Test fun `a full round that missed completing is completed before the next solve`() = runBlocking {
+        val s = sessions.create("Main", "333")
+        val round = rounds.openOrStart(s.id, "333")
+        repeat(5) { solves.add(s.id, Solve(10_000, mode = SolveMode.COMP, roundId = round.id)) }
+        // complete() never ran, as if saving the 5th solve failed halfway.
+        val next = rounds.openOrStart(s.id, "333")
+        assertNotEquals(round.id, next.id)
+        val all = rounds.observeSession(s.id).first()
+        assertTrue(all.first { it.id == round.id }.completedAt != null)
+        assertEquals(next.id, rounds.openRound(s.id)?.id)
+    }
+
     @Test fun `settings default, update and survive bad json`() = runBlocking {
         assertEquals(ThemeMode.SYSTEM, settings.get().theme)
         settings.update { it.copy(theme = ThemeMode.DARK, armDelayMs = 450) }

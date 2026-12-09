@@ -184,7 +184,12 @@ class SqlCompRoundRepository(
 
     override suspend fun openOrStart(sessionId: String, event: String): CompRound = withContext(io) {
         db.transactionWithResult {
-            q.selectOpen(sessionId).executeAsOneOrNull()?.toModel() ?: run {
+            // Safety net: a round that already has its 5 solves but missed completing is
+            // completed now, so a 6th solve starts the next round instead of joining it.
+            val open = q.selectOpen(sessionId).executeAsOneOrNull()
+            val full = open != null && db.solveQueries.selectIdsByRound(open.id).executeAsList().size >= COMP_ROUND_SIZE
+            if (full) q.complete(clock(), open!!.id)
+            open?.takeUnless { full }?.toModel() ?: run {
                 val id = newId()
                 q.insert(id, sessionId, event, clock())
                 q.selectBySession(sessionId).executeAsList().first { it.id == id }.toModel()

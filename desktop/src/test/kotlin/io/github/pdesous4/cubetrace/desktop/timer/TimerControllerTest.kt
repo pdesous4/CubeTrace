@@ -75,6 +75,25 @@ class TimerControllerTest {
         assertTrue(timer.scramble?.text != scramble, "a new scramble is shown after the solve")
     }
 
+    @Test fun `custom scrambles apply only to their session`() = runBlocking {
+        val session = setUp(SolveMode.PRACTICE)
+        var n = 0
+        timer.customScrambles = session.id to { "U R${++n}" }
+        settle()
+        assertEquals("U R1", timer.scramble?.text)
+        solve(3_000)
+        assertEquals("U R1", saved(session).single().scramble)
+        assertEquals("U R2", timer.scramble?.text, "the next one is custom too")
+
+        val other = container.sessions.create("Other", "333")
+        timer.bind(other, SolveMode.PRACTICE, AppSettings()); settle()
+        assertTrue(timer.scramble!!.text.startsWith("R U F"), "other sessions keep TNoodle")
+
+        timer.bind(session, SolveMode.PRACTICE, AppSettings()); settle()
+        timer.customScrambles = null; settle()
+        assertTrue(timer.scramble!!.text.startsWith("R U F"), "back to TNoodle when cleared")
+    }
+
     @Test fun `penalty, delete and undo on the last solve`() = runBlocking {
         val session = setUp(SolveMode.PRACTICE)
         solve(10_000)

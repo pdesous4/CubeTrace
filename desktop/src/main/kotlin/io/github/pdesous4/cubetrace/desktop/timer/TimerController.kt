@@ -23,8 +23,10 @@ import io.github.pdesous4.cubetrace.core.timer.TimerState
 import io.github.pdesous4.cubetrace.core.timer.TimerStateMachine
 import io.github.pdesous4.cubetrace.desktop.AppContainer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Connects the pure [TimerStateMachine] to keys, the clock, scrambles and storage.
@@ -63,6 +65,21 @@ class TimerController(
     /** A just-deleted solve, kept so it can be restored. */
     var deleted: Solve? by mutableStateOf(null)
         private set
+
+    /**
+     * Scrambles from somewhere other than TNoodle for one session id, e.g. calibration's last
+     * layer scrambles. Null = TNoodle everywhere.
+     */
+    var customScrambles: Pair<String, () -> String>? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            if (isIdle()) {
+                retrying = null
+                stashed = null
+                loadNextScramble()
+            }
+        }
 
     /** False while a dialog (e.g. comment) has the keyboard. */
     var keysEnabled by mutableStateOf(true)
@@ -273,6 +290,12 @@ class TimerController(
         stashed?.let {
             stashed = null
             scramble = it
+            return
+        }
+        val custom = customScrambles?.takeIf { it.first == session?.id }?.second
+        if (custom != null) {
+            scramble = null
+            scrambleJob = scope.launch { scramble = scrambles.withImage(event, withContext(Dispatchers.Default) { custom() }) }
             return
         }
         if (!scrambles.supports(event)) {

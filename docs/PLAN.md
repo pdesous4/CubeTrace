@@ -1,6 +1,6 @@
 # CubeTrace: Project Plan
 
-> **Status:** Phases 0, 2, 3 (⭐ resume milestone) and 4 done, Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
+> **Status:** Phases 0, 2, 3 (⭐ resume milestone), 4 and 4b done, Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
 
 ---
 
@@ -279,7 +279,7 @@ At least 80% of the readable scrambles (≥ 10) must agree; otherwise the sessio
 
 **Calibration wizard** (Data screen; offered from the import preview when references are missing):
 - A checklist: the user picks the categories they practise. Full is always required (it is the fallback reference).
-- 25 solves per chosen category in the normal timer with regular scrambles, saved into training sessions of that category, so the practice data is kept.
+- Each chosen category collects only the solves still missing for it to be a reference (25 per training category, up to 50 full solves in total), counting solves the user already has. They are recorded in the normal timer (practice mode) into the user's 3x3 session of that category, created if missing, so the practice data is kept. A banner shows the step, progress and the instruction ("solve only the cross, then stop"); a step ends on its own once it has its solves, and can be skipped or the whole run stopped. The import preview is kept while calibrating and its suggestions refresh afterwards. (Implemented 2026-12-08.)
 - Full, cross and cross+F2L steps use regular scrambles. F2L and PLL need no calibration (the scramble decides). OLL and LL steps need last layer training scrambles, which TNoodle doesn't make: generate them by applying random OLL/PLL algorithms to a solved cube (not random-state, fine for calibration).
 
 **Code:** `core/cube/Cube3` (sticker model, reused later by 3D and smart cubes) and `core/detect`, both pure Kotlin. Input: session scrambles, times, dates and name, plus reference data. Output: a category (or a tie, or Unsure), a confidence and a reason. Unit-tested with synthetic sessions. Desktop: preview integration and the wizard.
@@ -335,8 +335,8 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 - [x] Add the Cross+F2L category; F2L = pairs only in names and docs.
 - [x] `core/cube/Cube3` virtual 3x3 + scramble classification (F2L / LL / PLL / regular).
 - [x] `core/detect`: training scrambles first, then times for full / cross / cross+F2L; per-user references (practice sessions, else full-average ratios by date), name hints, thresholds, ties/Unsure, confidence + reason. Tests.
-- [ ] Import preview: Auto-detect option, confidence badge, reason, editable.
-- [ ] Calibration wizard: category checklist, 25 solves per step, saved as training sessions.
+- [x] Import preview: Auto-detect option, confidence badge, reason, pick buttons for ties, editable.
+- [x] Calibration wizard: category checklist, missing solves per step, saved as training sessions; last layer scrambles from F2L-preserving algorithms.
 - [ ] Later: store confirmed/corrected suggestions as labels; train a classifier once there are enough.
 
 ### Phase 5: Splits (MVP 6)

@@ -35,6 +35,12 @@ class ImportExport(private val container: AppContainer, private val clock: () ->
         importText(Files.readString(file), file.fileName.toString())
     }
 
+    /** The user's sessions of [event] with their solves: auto-detect's references. */
+    suspend fun references(event: String = "333"): List<Session> =
+        container.sessions.observeAll().first().filter { it.event == event }.map { s ->
+            Session(s.id, s.name, s.event, solves = container.solves.observeSession(s.id).first(), category = s.category)
+        }
+
     /** What importing [found] into [target] would add and skip. */
     suspend fun plan(found: Session, target: ImportTarget): ImportPlan {
         val existing = when (target) {

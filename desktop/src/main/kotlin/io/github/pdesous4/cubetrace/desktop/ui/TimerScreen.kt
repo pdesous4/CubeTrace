@@ -58,6 +58,8 @@ import io.github.pdesous4.cubetrace.core.stats.Summary
 import io.github.pdesous4.cubetrace.core.time.formatSolve
 import io.github.pdesous4.cubetrace.core.time.formatTime
 import io.github.pdesous4.cubetrace.core.timer.TimerState
+import io.github.pdesous4.cubetrace.core.detect.Calibration
+import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.desktop.AppState
 import io.github.pdesous4.cubetrace.desktop.timer.TimerController
 import kotlin.math.ceil
@@ -86,6 +88,7 @@ fun TimerScreen(state: AppState) {
 
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight().padding(end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!active) CalibrationBanner(state)
             if (!active) ScrambleBar(timer)
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -115,6 +118,45 @@ fun TimerScreen(state: AppState) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** The current calibration step: what to solve, progress, and skip/stop. */
+@Composable
+private fun CalibrationBanner(state: AppState) {
+    val run = state.calibration
+    val counts by state.sessionCounts.collectAsState()
+    val current by state.currentSession.collectAsState()
+    val colors = MaterialTheme.colorScheme
+    if (run == null) {
+        if (!state.calibrationFinished) return
+        Surface(Modifier.fillMaxWidth().padding(bottom = 12.dp), color = colors.primaryContainer, shape = MaterialTheme.shapes.medium) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Calibration done. Auto-detect now has your own times to compare imports with.", Modifier.weight(1f))
+                TextButton(onClick = { state.calibrationFinished = false }) { Text("Dismiss") }
+            }
+        }
+        return
+    }
+    val step = run.step
+    Surface(Modifier.fillMaxWidth().padding(bottom = 12.dp), color = colors.secondaryContainer, shape = MaterialTheme.shapes.medium) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                val stepOf = if (run.steps.size > 1) " · step ${run.index + 1} of ${run.steps.size}" else ""
+                if (current?.id == step.sessionId) {
+                    Text(
+                        "Calibration: ${Categories.name(step.category)}$stepOf · ${run.progress(counts)}/${step.needed} solves",
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(Calibration.instruction(step.category), style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("Calibration paused$stepOf: this isn't the calibration session.", fontWeight = FontWeight.Medium)
+                }
+            }
+            if (current?.id != step.sessionId) TextButton(onClick = state::enterCalibrationStep) { Text("Resume") }
+            else TextButton(onClick = state::nextCalibrationStep) { Text(if (run.index + 1 < run.steps.size) "Skip step" else "Finish") }
+            TextButton(onClick = state::stopCalibration) { Text("Stop") }
         }
     }
 }

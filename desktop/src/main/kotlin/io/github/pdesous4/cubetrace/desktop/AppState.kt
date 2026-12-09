@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.KeyEvent
 import io.github.pdesous4.cubetrace.core.model.AppSettings
+import io.github.pdesous4.cubetrace.core.detect.Calibration
+import io.github.pdesous4.cubetrace.core.detect.LastLayerScrambles
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.StatsScope
 import io.github.pdesous4.cubetrace.core.scramble.TNoodleScrambler
@@ -43,6 +45,17 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/** One calibration step: [needed] more solves of [category], recorded into [sessionId]. */
+data class CalibrationStep(val category: String, val sessionId: String, val needed: Int, val startCount: Int)
+
+/** A calibration in progress (plan §5.14): its steps and the current one. */
+data class CalibrationRun(val steps: List<CalibrationStep>, val index: Int = 0) {
+    val step: CalibrationStep get() = steps[index]
+
+    /** Solves done in the current step, from the per-session solve counts. */
+    fun progress(counts: Map<String, Int>): Int = ((counts[step.sessionId] ?: 0) - step.startCount).coerceAtLeast(0)
+}
 
 /** Top-level screens. Every one but [SETTINGS] is a tab in the top bar; settings open from the gear. */
 enum class Screen(val label: String) {
@@ -119,6 +132,16 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
 
     /** Import, export and backups. */
     val data = ImportExport(container)
+
+    /** The import preview, kept while the user leaves the Data screen (e.g. to calibrate). */
+    val importDraft = ImportDraft()
+
+    /** The auto-detect calibration in progress, if any. */
+    var calibration by mutableStateOf<CalibrationRun?>(null)
+        private set
+
+    /** Set when a calibration finishes, until the user dismisses the note. */
+    var calibrationFinished by mutableStateOf(false)
 
     /** Window-level key handler: timer keys work only on the timer screen. */
     fun onKey(event: KeyEvent): Boolean = screen == Screen.TIMER && timer.onKey(event)
@@ -213,6 +236,13 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
         scope.launch {
             combine(currentSession, settings) { s, st -> s to st }.collect { (s, st) -> timer.bind(s, st.currentMode, st) }
         }
+        // Calibration moves on once a step has its solves.
+        scope.launch {
+            sessionCounts.collect { counts ->
+                val run = calibration ?: return@collect
+                if (run.progress(counts) >= run.step.needed) nextCalibrationStep()
+            }
+        }
         // First launch: start with a 3x3 session.
         scope.launch {
             if (container.sessions.observeAll().first().isEmpty()) {
@@ -230,6 +260,63 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
                 }
             }
         }
+    }
+
+    // ---- auto-detect calibration ----
+
+    /**
+     * Starts calibrating [categories]: each one still short of solves becomes a step, recorded
+     * into the user's 3x3 session of that category (created if missing), in practice mode.
+     */
+    fun startCalibration(categories: Collection<String>) {
+        scope.launch {
+            val have = Calibration.counts(data.references())
+            val counts = container.solves.observeCounts().first()
+            val all = container.sessions.observeAll().first()
+            val current = currentSession.value
+            val steps = Calibration.CATEGORIES.filter { it in categories }.mapNotNull { c ->
+                val needed = Calibration.remaining(c, have[c] ?: 0)
+                if (needed == 0) return@mapNotNull null
+                val session = current?.takeIf { it.event == "333" && it.category == c }
+                    ?: all.firstOrNull { it.event == "333" && it.category == c }
+                    ?: container.sessions.create(if (c == Categories.FULL) "3x3" else Categories.name(c), "333", c)
+                CalibrationStep(c, session.id, needed, counts[session.id] ?: 0)
+            }
+            if (steps.isEmpty()) return@launch
+            calibrationFinished = false
+            calibration = CalibrationRun(steps)
+            enterCalibrationStep()
+        }
+    }
+
+    /** Goes back to the current step's session (after switching away). */
+    fun enterCalibrationStep() {
+        val step = calibration?.step ?: return
+        timer.customScrambles = if (Calibration.usesLastLayerScrambles(step.category)) {
+            step.sessionId to { LastLayerScrambles.generate() }
+        } else null
+        updateSettings { it.copy(currentSessionId = step.sessionId, statsScope = StatsScope.SESSION, currentMode = SolveMode.PRACTICE) }
+        screen = Screen.TIMER
+    }
+
+    fun nextCalibrationStep() {
+        val run = calibration ?: return
+        if (run.index + 1 < run.steps.size) {
+            calibration = run.copy(index = run.index + 1)
+            enterCalibrationStep()
+        } else {
+            endCalibration(finished = true)
+        }
+    }
+
+    fun stopCalibration() = endCalibration(finished = false)
+
+    private fun endCalibration(finished: Boolean) {
+        calibration = null
+        timer.customScrambles = null
+        calibrationFinished = finished
+        // Back to the import that asked for it, so its suggestions refresh.
+        if (finished && importDraft.isOpen) screen = Screen.DATA
     }
 
     /** Selects one session: the timer records into it and the stats screens show it alone. */

@@ -19,6 +19,7 @@ import io.github.pdesous4.cubetrace.core.model.ModeRules
 import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.newId
+import io.github.pdesous4.cubetrace.core.repo.DeletedSession
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.core.sample.sampleSession
 import io.github.pdesous4.cubetrace.core.stats.Journal
@@ -380,10 +381,28 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
         scope.launch { container.sessions.reorder(ids) }
     }
 
+    /** Deleted sessions, most recently deleted first, for restoring. */
+    val deletedSessions: StateFlow<List<DeletedSession>> =
+        container.sessions.observeDeleted().stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** The session just deleted from the sidebar, offered for undo until dismissed or another delete. */
+    var recentlyDeleted by mutableStateOf<SessionInfo?>(null)
+
     /** Soft-deletes a session (its solves stay in the database). The last session can't be deleted. */
     fun deleteSession(id: String) {
+        val s = sessions.value.firstOrNull { it.id == id } ?: return
         if (sessions.value.size <= 1) return
+        recentlyDeleted = s
         scope.launch { container.sessions.delete(id) }
+    }
+
+    /** Brings back a deleted session with its solves. [select] makes it the current session. */
+    fun restoreSession(id: String, select: Boolean = false) {
+        if (recentlyDeleted?.id == id) recentlyDeleted = null
+        scope.launch {
+            container.sessions.restore(id)
+            if (select) container.settings.update { it.copy(currentSessionId = id, statsScope = StatsScope.SESSION) }
+        }
     }
 
     // ---- editing solves from the solves table ----

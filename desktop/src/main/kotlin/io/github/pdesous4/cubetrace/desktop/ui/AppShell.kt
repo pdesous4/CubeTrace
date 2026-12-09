@@ -247,6 +247,21 @@ private fun SessionSidebar(state: AppState) {
                 }
             }
         }
+        state.recentlyDeleted?.let { d ->
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Deleted “${d.name}”", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = { state.restoreSession(d.id, select = true) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Undo") }
+                TextButton(
+                    onClick = { state.recentlyDeleted = null },
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.semantics { contentDescription = "Dismiss" },
+                ) { Text("✕") }
+            }
+        }
     }
 
     if (creating) SessionDialog(state, "New session", "Create", null, onDismiss = { creating = false }) { name, event, category ->
@@ -263,7 +278,7 @@ private fun SessionSidebar(state: AppState) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete “${s.name}”?") },
-            text = { Text("The session and its solves will be hidden. They stay in the database, so this can be undone later.") },
+            text = { Text("The session and its solves will be hidden. You can restore it later from Import / export → Deleted sessions.") },
             confirmButton = { TextButton(onClick = { state.deleteSession(s.id); deleting = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )

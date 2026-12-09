@@ -242,6 +242,31 @@ fun DataScreen(state: AppState) {
                 }) { Text("Open backup folder") }
             }
         }
+
+        val deleted by state.deletedSessions.collectAsState()
+        if (deleted.isNotEmpty()) {
+            val counts by state.sessionCounts.collectAsState()
+            Section("Deleted sessions") {
+                Text(
+                    "Deleted sessions keep their solves in the database. Restore one to bring it back with all its solves. " +
+                        "They aren't in exports or backups while deleted.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                deleted.forEach { d ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(sessionLabel(d.session), fontWeight = FontWeight.Medium)
+                            val n = counts[d.session.id] ?: 0
+                            Text(
+                                "$n solve${if (n == 1) "" else "s"} · deleted ${formatDateTime(d.deletedAt)}",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedButton(onClick = { state.restoreSession(d.session.id) }) { Text("Restore") }
+                    }
+                }
+            }
+        }
     }
 
     val counts = references?.let(Calibration::counts)

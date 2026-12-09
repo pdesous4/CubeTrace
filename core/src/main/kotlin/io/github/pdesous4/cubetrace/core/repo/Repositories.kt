@@ -26,9 +26,15 @@ data class SessionInfo(
     val category: String = Categories.FULL,
 )
 
+/** A soft-deleted session that can be restored. */
+data class DeletedSession(val session: SessionInfo, val deletedAt: Long)
+
 interface SessionRepository {
     /** Sessions in display order. */
     fun observeAll(): Flow<List<SessionInfo>>
+
+    /** Deleted sessions, most recently deleted first. */
+    fun observeDeleted(): Flow<List<DeletedSession>>
 
     suspend fun get(id: String): SessionInfo?
 

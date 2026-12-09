@@ -79,8 +79,24 @@ class SqlRepositoriesTest {
         sessions.delete(b.id)
         assertEquals(listOf("3x3"), sessions.observeAll().first().map { it.name })
         assertNull(sessions.get(b.id))
+        val deleted = sessions.observeDeleted().first().single()
+        assertEquals("OH", deleted.session.name)
+        assertTrue(deleted.deletedAt > 0)
         sessions.restore(b.id)
         assertEquals(2, sessions.observeAll().first().size)
+        assertTrue(sessions.observeDeleted().first().isEmpty())
+    }
+
+    @Test fun `deleted sessions list newest first and keep their solves`() = runBlocking {
+        val a = sessions.create("A", "333")
+        val b = sessions.create("B", "333")
+        solves.add(b.id, Solve(10_000, solvedAt = 1))
+        sessions.delete(a.id)
+        sessions.delete(b.id)
+        assertEquals(listOf("B", "A"), sessions.observeDeleted().first().map { it.session.name })
+        assertEquals(1, solves.observeCounts().first()[b.id], "solves stay while the session is deleted")
+        sessions.restore(b.id)
+        assertEquals(1, solves.observeSession(b.id).first().size)
     }
 
     @Test fun `solves round trip with splits, in time order`() = runBlocking {

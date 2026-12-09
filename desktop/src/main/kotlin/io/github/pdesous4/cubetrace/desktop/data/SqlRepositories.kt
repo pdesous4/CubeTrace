@@ -14,6 +14,7 @@ import io.github.pdesous4.cubetrace.core.model.Split
 import io.github.pdesous4.cubetrace.core.model.SplitSource
 import io.github.pdesous4.cubetrace.core.model.newId
 import io.github.pdesous4.cubetrace.core.repo.CompRoundRepository
+import io.github.pdesous4.cubetrace.core.repo.DeletedSession
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.core.repo.SessionRepository
 import io.github.pdesous4.cubetrace.core.repo.SettingsRepository
@@ -45,6 +46,11 @@ class SqlSessionRepository(
     override fun observeAll(): Flow<List<SessionInfo>> =
         q.selectAll(::sessionInfo)
             .asFlow().mapToList(io)
+
+    override fun observeDeleted(): Flow<List<DeletedSession>> =
+        q.selectDeleted { id, name, event, sortOrder, category, deletedAt ->
+            DeletedSession(sessionInfo(id, name, event, sortOrder, category), deletedAt ?: 0)
+        }.asFlow().mapToList(io)
 
     override suspend fun get(id: String): SessionInfo? = withContext(io) {
         q.selectById(id, ::sessionInfo).executeAsOneOrNull()

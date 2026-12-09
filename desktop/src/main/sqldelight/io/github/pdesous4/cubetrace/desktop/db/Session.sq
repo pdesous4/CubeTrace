@@ -17,6 +17,12 @@ SELECT id, name, event, sort_order, category FROM session
 WHERE deleted_at IS NULL
 ORDER BY sort_order, created_at;
 
+-- Soft-deleted sessions, most recently deleted first (for restoring).
+selectDeleted:
+SELECT id, name, event, sort_order, category, deleted_at FROM session
+WHERE deleted_at IS NOT NULL
+ORDER BY deleted_at DESC;
+
 selectById:
 SELECT id, name, event, sort_order, category FROM session
 WHERE id = ? AND deleted_at IS NULL;

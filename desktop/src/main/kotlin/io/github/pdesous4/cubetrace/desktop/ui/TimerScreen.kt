@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -314,7 +315,28 @@ private fun CompPanel(state: AppState, rounds: List<CompRoundWithSolves>, decima
         }
     }
     if (open != null && open.solves.isNotEmpty()) {
-        TextButton(onClick = { state.abandonRound(open.round.id) }) { Text("Abandon round") }
+        var confirming by remember { mutableStateOf(false) }
+        TextButton(onClick = { confirming = true }) { Text("Abandon round") }
+        if (confirming) {
+            // The dialog shares the window's key handler: space must not start the timer behind it.
+            DisposableEffect(Unit) {
+                state.timer.keysEnabled = false
+                onDispose { state.timer.keysEnabled = true }
+            }
+            val n = open.solves.size
+            AlertDialog(
+                onDismissRequest = { confirming = false },
+                title = { Text("Abandon this round?") },
+                text = {
+                    Text(
+                        "The round ends without a result. Its $n solve${if (n == 1) "" else "s"} stay in your comp solves, " +
+                            "but it can't be continued, and this can't be undone.",
+                    )
+                },
+                confirmButton = { TextButton(onClick = { state.abandonRound(open.round.id); confirming = false }) { Text("Abandon") } },
+                dismissButton = { TextButton(onClick = { confirming = false }) { Text("Keep going") } },
+            )
+        }
     }
     HorizontalDivider()
     if (finished.isEmpty()) {

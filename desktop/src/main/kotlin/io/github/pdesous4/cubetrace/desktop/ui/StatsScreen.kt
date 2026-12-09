@@ -51,14 +51,13 @@ fun StatsScreen(state: AppState) {
             EmptyState(state, mode)
             return@Column
         }
-        Tiles(s.summary, s.solves, decimals)
+        val compRounds = if (mode == SolveMode.COMP) rounds.map { r -> CompRoundWithSolves(r, allSolves.filter { it.roundId == r.id }) } else null
+        Tiles(s.summary, s.solves, decimals, compRounds)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(40.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             Card("Averages", 420) { AveragesTable(s.summary, s.solves, decimals) }
             Card("Single PB history", 300) { PbHistory(s.summary, s.solves, decimals) }
-            if (mode == SolveMode.COMP) {
-                Card("Comp rounds", 320) {
-                    CompRounds(rounds.map { r -> CompRoundWithSolves(r, allSolves.filter { it.roundId == r.id }) }, decimals)
-                }
+            if (compRounds != null) {
+                Card("Comp rounds", 320) { CompRounds(compRounds, decimals) }
             }
         }
     }
@@ -91,13 +90,22 @@ fun EmptyState(state: AppState, mode: SolveMode) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Tiles(summary: Summary, solves: List<Solve>, decimals: Int) {
+private fun Tiles(summary: Summary, solves: List<Solve>, decimals: Int, compRounds: List<CompRoundWithSolves>?) {
     fun at(i: Int) = if (i >= 0) "solve #${i + 1} · ${formatDate(solves.getOrNull(i)?.solvedAt)}" else ""
     val bestSingle = summary.values.indices.minByOrNull { summary.values[it] }?.takeIf { summary.best != null } ?: -1
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Tile("Solves", "${summary.count}", "${summary.dnfs} DNF (${formatPercent(summary.dnfs, summary.count)}) · ${summary.plus2s} +2")
         Tile("Best single", formatTime(summary.best, decimals), at(bestSingle))
-        for (label in listOf("ao5", "ao12", "ao100")) {
+        if (compRounds != null) {
+            // In comp, the ao5 that counts is a round's result, not any 5 solves in a row.
+            val finished = compRounds.filter { it.result != null }
+            val best = finished.withIndex().minByOrNull { it.value.result!! }
+            Tile(
+                "Best round ao5", formatTime(best?.value?.result, decimals),
+                best?.let { "round ${it.index + 1} of ${finished.size} · ${formatDate(it.value.round.completedAt)}" } ?: "no finished rounds",
+            )
+        }
+        for (label in listOf("ao5", "ao12", "ao100").filter { compRounds == null || it != "ao5" }) {
             val row = summary.average(label) ?: continue
             Tile("Best $label", formatTime(row.best, decimals), if (row.best != null) at(row.bestIndex) else "needs ${row.size} solves")
         }

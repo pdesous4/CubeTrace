@@ -29,7 +29,8 @@ fun parseCsv(rows: List<List<String>>, name: String, zone: ZoneId = ZoneId.syste
     val header = rows[0].map { it.trim().lowercase() }
     fun find(re: Regex) = header.indexOfFirst { re.containsMatchIn(it) }
 
-    var timeCol = header.indexOfFirst { Regex("^(time|result|single)").containsMatchIn(it) }
+    // "Time", "Times", "Result", "Single", but not "Timestamp" (a date).
+    var timeCol = header.indexOfFirst { Regex("^(time(?!stamp)|result|single)").containsMatchIn(it) }
     var dateCol = find(Regex("date|timestamp|when"))
     var scrambleCol = find(Regex("scramble"))
     var commentCol = find(Regex("comment|note"))

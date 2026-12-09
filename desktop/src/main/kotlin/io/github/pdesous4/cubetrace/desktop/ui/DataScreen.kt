@@ -48,6 +48,7 @@ import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.desktop.AppState
 import io.github.pdesous4.cubetrace.desktop.EVENTS
 import io.github.pdesous4.cubetrace.desktop.FoundSession
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -102,17 +103,32 @@ fun DataScreen(state: AppState) {
         val chosen = found.filter { it.selected }
         busy = true
         scope.launch {
+            error = null; message = null
             var added = 0
             var skipped = 0
-            for (f in chosen) {
-                skipped += f.plan?.duplicates ?: 0
-                added += state.data.import(f.session, f.target)
+            var done = 0
+            try {
+                // Each session imports in its own transaction, so a failure keeps the ones before it.
+                for (f in chosen) {
+                    val plan = state.data.plan(f.session, f.target)
+                    added += state.data.import(f.session, f.target)
+                    skipped += plan.duplicates
+                    done++
+                }
+                message = "Imported $added solves into $done session${if (done == 1) "" else "s"}" +
+                    (if (skipped > 0) ", skipped $skipped already there." else ".")
+                draft.clear()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The draft stays open for a retry, with the sessions that made it unticked so they aren't imported twice.
+                error = "Import stopped at “${chosen[done].session.name}”: ${e.message ?: e::class.simpleName}." +
+                    if (done > 0) " $added solves from the $done session${if (done == 1) "" else "s"} before it were imported." else ""
+                chosen.take(done).forEach { it.selected = false }
+            } finally {
+                busy = false
+                references = state.data.references()
             }
-            val into = chosen.size
-            message = "Imported $added solves into $into session${if (into == 1) "" else "s"}" +
-                (if (skipped > 0) ", skipped $skipped already there." else ".")
-            draft.clear(); busy = false
-            references = state.data.references()
         }
     }
 

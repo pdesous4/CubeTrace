@@ -67,5 +67,7 @@ fun parseTimeString(raw: String): ParsedTime? {
         s = s.dropLast(1)
     }
     val ms = parseClock(s) ?: return null
+    // "+2" times include the 2 s, so one under 2 s can't be real.
+    if (penalty == Penalty.PLUS2 && ms < PLUS_TWO_MS) return null
     return ParsedTime(if (penalty == Penalty.PLUS2) ms - PLUS_TWO_MS else ms, penalty)
 }

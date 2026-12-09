@@ -57,7 +57,7 @@ class ImportExport(private val container: AppContainer, private val clock: () ->
         val plan = plan(found, target)
         if (plan.toAdd.isEmpty()) return 0
         val sessionId = when (target) {
-            is ImportTarget.New -> container.sessions.create(target.name, target.event, target.category).id
+            is ImportTarget.New -> container.sessions.create(target.name.trim().ifEmpty { found.name }, target.event, target.category).id
             is ImportTarget.Existing -> target.sessionId
         }
         val event = container.sessions.get(sessionId)?.event

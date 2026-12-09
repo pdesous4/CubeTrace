@@ -120,6 +120,17 @@ class CsvTest {
         assertNotNull(session.solves[0].solvedAt)
     }
 
+    @Test fun `a timestamp column isn't mistaken for the time column`() {
+        val session = importText("Timestamp;Time;Scramble\n1700000000;12.34;R U\n1700000100;13.50;F R\n", "x.csv").single()
+        assertEquals(listOf(12_340L, 13_500L), session.solves.map { it.timeMs })
+        assertEquals(listOf(1_700_000_000_000L, 1_700_000_100_000L), session.solves.map { it.solvedAt })
+    }
+
+    @Test fun `a +2 time under 2 seconds is rejected rather than going negative`() {
+        assertNull(io.github.pdesous4.cubetrace.core.time.parseTimeString("1.50+"))
+        assertEquals(0L, io.github.pdesous4.cubetrace.core.time.parseTimeString("2.00+")?.timeMs)
+    }
+
     @Test fun `rejects garbage`() {
         assertFailsWith<ImportException> { importText("hello world\nfoo bar", "x.txt") }
         assertFailsWith<ImportException> { importText("   ", "x.txt") }

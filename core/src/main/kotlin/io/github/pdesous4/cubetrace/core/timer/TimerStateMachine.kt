@@ -7,6 +7,11 @@ data class TimerConfig(
     val armDelayMs: Long = 300,
     /** WCA inspection before each solve. */
     val inspection: Boolean = false,
+    /**
+     * Presses within this long after a solve stops are ignored. Stops the bounce of a
+     * slapped-down key (press, release, press again) from starting the next inspection or solve.
+     */
+    val stopLockoutMs: Long = 250,
     /** Inspection length before penalties apply. */
     val inspectionMs: Long = 15_000,
     /** Extra time after [inspectionMs] that costs +2. Past it the solve is a DNF. */
@@ -41,8 +46,8 @@ sealed interface TimerState {
     /** Solve running since [startedAt]. [inspectionPenalty] is decided when the solve starts. */
     data class Running(val startedAt: Long, val inspectionPenalty: Penalty) : TimerState
 
-    /** Solve finished; behaves like [Idle] for the next press. */
-    data class Stopped(val result: TimerResult) : TimerState
+    /** Solve finished at [stoppedAt]; behaves like [Idle] for the next press, after the stop lockout. */
+    data class Stopped(val result: TimerResult, val stoppedAt: Long) : TimerState
 }
 
 /** Things the UI should react to, returned by each input. */
@@ -80,7 +85,11 @@ class TimerStateMachine(var config: TimerConfig = TimerConfig()) {
     fun press(atNanos: Long): List<TimerEffect> {
         return when (val s = state) {
             is TimerState.Idle -> startHoldOrPreInspection(atNanos, s.last)
-            is TimerState.Stopped -> startHoldOrPreInspection(atNanos, s.result)
+            is TimerState.Stopped -> {
+                // Bounce protection: a key that re-presses right after the stop is not a new solve.
+                if (atNanos - s.stoppedAt < config.stopLockoutMs * NANOS_PER_MS) emptyList()
+                else startHoldOrPreInspection(atNanos, s.result)
+            }
             is TimerState.Inspecting -> {
                 state = TimerState.Holding(atNanos, s.startedAt, null)
                 tick(atNanos)
@@ -88,7 +97,7 @@ class TimerStateMachine(var config: TimerConfig = TimerConfig()) {
             is TimerState.Running -> {
                 val elapsedMs = (atNanos - s.startedAt) / NANOS_PER_MS
                 val result = TimerResult(elapsedMs, s.inspectionPenalty)
-                state = TimerState.Stopped(result)
+                state = TimerState.Stopped(result, atNanos)
                 listOf(TimerEffect.Finished(result))
             }
             // Key repeat while already holding: ignore.

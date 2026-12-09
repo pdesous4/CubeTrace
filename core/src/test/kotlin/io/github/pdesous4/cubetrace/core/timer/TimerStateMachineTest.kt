@@ -102,6 +102,23 @@ class TimerStateMachineTest {
         assertEquals(listOf<TimerEffect>(Armed), t.tick(12_200.ms))
     }
 
+    @Test fun `a bounce right after stopping does not start inspection`() {
+        val t = TimerStateMachine(TimerConfig(armDelayMs = 0, inspection = true, stopLockoutMs = 250))
+        t.press(0); t.release(0) // inspection starts at 0
+        t.press(500.ms); t.release(500.ms) // starts the solve at 500 ms
+        assertIs<TimerState.Running>(t.state)
+        t.press(10_000.ms) // stops it
+        assertIs<TimerState.Stopped>(t.state)
+        // Bounce: release, then press again within the lockout. Nothing starts.
+        assertEquals(emptyList(), t.release(10_030.ms))
+        assertEquals(emptyList(), t.press(10_060.ms))
+        assertIs<TimerState.Stopped>(t.state)
+        // After the lockout, a deliberate press starts the next inspection.
+        t.release(10_200.ms)
+        assertEquals(emptyList(), t.press(10_400.ms))
+        assertEquals(listOf<TimerEffect>(InspectionStarted), t.release(10_450.ms))
+    }
+
     @Test fun `releasing too early during inspection keeps inspecting`() {
         val t = TimerStateMachine(TimerConfig(inspection = true))
         t.press(0); t.release(0)

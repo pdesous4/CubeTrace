@@ -42,6 +42,16 @@ tasks.test {
         systemProperty("cubetrace.screenshots", rootProject.file(it).absolutePath)
         outputs.upToDateWhen { false }
     }
+    // -Plogos makes the local LogoSheetTest (not in git) render logo drafts into docs/Logos.
+    if (providers.gradleProperty("logos").isPresent) {
+        systemProperty("cubetrace.logos", "true")
+        outputs.upToDateWhen { false }
+    }
+    // -Picons=<dir> makes IconTest render the app icon (.ico and .png) into <dir>.
+    providers.gradleProperty("icons").orNull?.let {
+        systemProperty("cubetrace.icons", rootProject.file(it).absolutePath)
+        outputs.upToDateWhen { false }
+    }
 }
 
 compose.desktop {
@@ -55,7 +65,8 @@ compose.desktop {
             // ./gradlew :desktop:suggestRuntimeModules after adding dependencies.
             modules("java.instrument", "java.sql", "jdk.unsupported")
             packageName = "CubeTrace"
-            packageVersion = "0.1.0"
+            // The release workflow passes -PappVersion from the v* tag (MSI needs MAJOR.MINOR.BUILD).
+            packageVersion = providers.gradleProperty("appVersion").getOrElse("0.1.0")
             description = "Rubik's cube timer and stats"
             vendor = "Patrick De Sousa"
             licenseFile.set(rootProject.file("LICENSE"))
@@ -63,6 +74,8 @@ compose.desktop {
                 menu = true
                 shortcut = true
                 upgradeUuid = "8f3c2a61-4d7e-4b9a-9c1e-2a5b7d0e6f13"
+                // Rendered from ui/AppIcon.kt: ./gradlew :desktop:test --tests '*IconTest' -Picons=desktop/icons
+                iconFile.set(project.file("icons/cubetrace.ico"))
             }
         }
     }

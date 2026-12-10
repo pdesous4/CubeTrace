@@ -14,7 +14,8 @@ Open-source (GPL-3.0) local-first desktop app for Rubik's cube solvers: a timer,
 ## Commands
 - `./gradlew test` runs the core and desktop (repository) tests.
 - `./gradlew :desktop:run` launches the app. Data lives in `%APPDATA%\CubeTrace\cubetrace.db` (daily JSON backups in `backups\` next to it); pass `-Dcubetrace.dataDir=<dir>` (e.g. via `JAVA_TOOL_OPTIONS`) to use a throwaway folder.
-- `./gradlew :desktop:packageMsi` builds the Windows installer.
+- `./gradlew :desktop:packageMsi` builds the Windows installer (`-PappVersion=x.y.z` sets its version; default 0.1.0). Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds it and publishes a GitHub release.
+- The app icon is drawn in code (`desktop/ui/AppIcon.kt`); after changing it, re-render `desktop/icons/` with `./gradlew :desktop:test --tests "*IconTest" -Picons=desktop/icons`.
 - `./gradlew :desktop:test --tests "*ScreenshotTest" -Pscreenshots=docs/screenshots` renders the README screenshots offscreen from the sample session (no window needed).
 
 ## Domain rules (core)

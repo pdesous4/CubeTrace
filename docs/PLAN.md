@@ -1,6 +1,6 @@
 # CubeTrace: Project Plan
 
-> **Status:** Phases 0, 2, 3 (⭐ resume milestone), 4 and 4b done, Phase 5 manual splits and correction UI done (audio next), Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
+> **Status:** Phases 0, 2, 3 (⭐ resume milestone), 4 and 4b done, Phase 5 manual splits and correction UI done (audio next), Phase 6 release pipeline ready (first tag pending), Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
 
 ---
 
@@ -347,8 +347,8 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 - [ ] Audio calibration wizard.
 
 ### Phase 6: v0.1 release
-- [ ] `packageMsi` via the Compose Gradle plugin; app icon.
-- [ ] GitHub Actions release on `v*` tag that uploads the `.msi`.
+- [x] `packageMsi` via the Compose Gradle plugin; app icon drawn in code (`ui/AppIcon.kt`), rendered to `desktop/icons/` by `IconTest` (done 2026-12-09).
+- [x] GitHub Actions release on `v*` tag that uploads the `.msi` (`.github/workflows/release.yml`; the tag sets the version) (done 2026-12-09).
 - [ ] Share with the cube club.
 
 ### Phase 7: Smart cubes and 3D

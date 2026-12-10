@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import io.github.pdesous4.cubetrace.desktop.ui.AppIcon
 import io.github.pdesous4.cubetrace.desktop.ui.AppShell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,7 @@ fun main() {
         Window(
             onCloseRequest = ::exitApplication,
             title = "CubeTrace",
+            icon = AppIcon,
             state = rememberWindowState(width = 1280.dp, height = 800.dp),
             onPreviewKeyEvent = state::onKey,
         ) {

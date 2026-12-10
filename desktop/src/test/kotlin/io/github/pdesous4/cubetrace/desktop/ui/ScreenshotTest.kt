@@ -49,10 +49,15 @@ class ScreenshotTest {
             ImageComposeScene(width = 1750, height = 1100, density = density) { AppShell(state) }
         }
         var t = 0L
-        suspend fun shot(name: String, screen: Screen, hoverAt: Offset? = null) = withContext(Dispatchers.Main) {
+        suspend fun shot(name: String, screen: Screen, hoverAt: Offset? = null, clickAt: Offset? = null) = withContext(Dispatchers.Main) {
             state.screen = screen
             repeat(10) { scene.render(t); t += 16_000_000 }
             delay(300) // let flows and layout settle
+            clickAt?.let {
+                scene.sendPointerEvent(PointerEventType.Press, it)
+                scene.sendPointerEvent(PointerEventType.Release, it)
+                repeat(5) { scene.render(t); t += 16_000_000 }
+            }
             hoverAt?.let { scene.sendPointerEvent(PointerEventType.Move, it) }
             repeat(5) { scene.render(t); t += 16_000_000 }
             val image = scene.render(t)
@@ -63,6 +68,7 @@ class ScreenshotTest {
         shot("stats", Screen.STATS)
         shot("solves", Screen.SOLVES)
         shot("charts", Screen.CHARTS, hoverAt = Offset(1180f, 600f))
+        shot("phases", Screen.CHARTS, hoverAt = Offset(1180f, 600f), clickAt = Offset(507f, 192f)) // the Phases toggle
         shot("journal", Screen.JOURNAL)
         withContext(Dispatchers.Main) { scene.close() }
         scope.cancel()

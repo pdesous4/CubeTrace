@@ -17,3 +17,7 @@ Thumbs.db
 *.local
 local.properties
 CLAUDE.local.md
+
+# Logo design work (kept local; the final icon is ui/AppIcon.kt and the README logo is docs/logo.png)
+docs/Logos/
+desktop/src/test/kotlin/io/github/pdesous4/cubetrace/desktop/ui/LogoSheetTest.kt

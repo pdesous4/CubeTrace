@@ -1,53 +1,84 @@
-# CubeTrace
+<p align="center">
+  <img src="docs/logo.png" width="280" alt="CubeTrace">
+</p>
 
-A local-first desktop app for Rubik's cube solvers: time your solves, import your
-csTimer history, and dig into detailed stats and charts. Everything stays on your
-computer.
+<p align="center">
+  A Rubik's cube timer with detailed stats and charts. Bring your csTimer history; everything stays on your computer.
+</p>
 
-> **Status:** early development. The timer, stats, progress chart, import/export and backups work.
-> See [`docs/PLAN.md`](docs/PLAN.md) for the roadmap.
+<p align="center">
+  <a href="https://github.com/pdesous4/CubeTrace/releases/latest"><img src="https://img.shields.io/github/v/release/pdesous4/CubeTrace?label=download" alt="Latest release"></a>
+  <a href="https://github.com/pdesous4/CubeTrace/actions/workflows/ci.yml"><img src="https://github.com/pdesous4/CubeTrace/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/pdesous4/CubeTrace" alt="License: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-blue" alt="Platform: Windows">
+</p>
 
 ![Progress chart](docs/screenshots/charts.png)
 
-| Stats | Solves | Timer |
-|---|---|---|
-| ![Stats](docs/screenshots/stats.png) | ![Solves](docs/screenshots/solves.png) | ![Timer](docs/screenshots/timer.png) |
+## Install
+
+**Windows:** download `CubeTrace-x.y.z.msi` from the [latest release](https://github.com/pdesous4/CubeTrace/releases/latest) and run it.
+
+- The installer isn't signed yet, so Windows SmartScreen may warn you. Choose **More info → Run anyway**.
+- To update, download and run the newer `.msi`; it replaces the old version and keeps your solves.
+- Your data lives in `%APPDATA%\CubeTrace` (with daily backups), separate from the app, so uninstalling doesn't delete it.
+
+macOS and Linux builds are planned.
+
+## What it does
+
+**Time your solves**
+- Hold-to-arm timer with WCA inspection (8 s and 12 s cues, automatic +2 and DNF)
+- Official WCA scrambles for all 13 events, with a preview of the scrambled cube
+- Practice and comp modes; comp gives you ao5 rounds with forced inspection and no retries
+- Keyboard shortcuts for penalties, delete, undo and "retry this scramble"
+
+**Split your solves into phases**
+- CFOP, Roux, ZZ, BLD or your own phases: tap the stop key at each phase change
+- See which phase is slowing you down, per-phase averages and a chart for each phase
+- Fix or add splits afterwards on a timeline
+
+**Understand your progress**
+- Single, mo3, ao5, ao12, ao50, ao100 and ao1000 (current and best), using WCA trimming and DNF rules
+- Progress chart, phase chart, PB history and a practice journal with streaks
+- Training sessions (F2L, PLL, ...) are kept separate from full-solve stats
+
+**Keep your history**
+- Import csTimer exports (including multi-phase splits), Twisty Timer backups and generic CSV, with a preview and duplicate skipping
+- Export to JSON or CSV at any time
+
+**Planned:** audio and smart cube splits, histogram, session comparison and trainers. See the [roadmap](docs/PLAN.md).
+
+## Screenshots
+
+| Stats | Phases |
+|---|---|
+| ![Stats](docs/screenshots/stats.png) | ![Phase chart](docs/screenshots/phases.png) |
+| **Timer** | **Journal** |
+| ![Timer](docs/screenshots/timer.png) | ![Journal](docs/screenshots/journal.png) |
 
 *Screenshots use the built-in sample session (Settings → Sample data).*
 
-## Features
+## Development
 
-- Timer with hold-to-arm, WCA inspection with 8 s/12 s cues, keyboard shortcuts for penalties, delete, undo and retry
-- Official WCA scrambles for all 13 events (TNoodle) with a scramble preview
-- Practice and comp modes: comp has forced inspection, no retries, deletes only within the current round, and ao5 rounds
-- Stats: single, mo3, ao5/12/50/100/1000 (current and best) with WCA trimming and DNF rules, PB history
-- Progress chart drawn by hand on Compose Canvas: singles, ao12 and ao100, outlier clipping, crosshair tooltip
-- Phase splits: CFOP, Roux, ZZ, BLD or your own phases; tap the stop key at each phase change. Per-phase stats and chart, a timeline editor to fix or add splits, and csTimer multi-phase splits on import
-- Solves table with search, penalty filter, sorting, editing and "retry this scramble"
-- Import from csTimer (export file or CSV), Twisty Timer and generic CSV, with a preview and duplicate skipping
-- Export to JSON (lossless, comp rounds included) and CSV; automatic daily backups; deleted sessions can be restored
-
-**Planned:** histogram and session comparison, audio-cue and smart cube splits.
-
-## Tech
-
-Kotlin, Compose Multiplatform (Desktop), Gradle multi-module:
+Kotlin, Compose Multiplatform (Desktop) and SQLite (SQLDelight), in two Gradle modules:
 
 | Module | What |
 |---|---|
 | `core` | Pure Kotlin: domain model, stats engine, importers, timer state machine. Unit-tested. |
-| `desktop` | Compose Desktop app. |
-
-## Building
+| `desktop` | Compose Desktop app; charts are drawn by hand on Canvas. |
 
 Requires JDK 25 (Temurin recommended). The Gradle wrapper downloads everything else.
 
 ```sh
-./gradlew test               # run the core tests
-./gradlew :desktop:run       # launch the app
-./gradlew :desktop:packageMsi  # build a Windows installer
+./gradlew test                 # run the tests
+./gradlew :desktop:run         # launch the app
+./gradlew :desktop:packageMsi  # build the Windows installer
 ./gradlew :desktop:test --tests "*ScreenshotTest" -Pscreenshots=docs/screenshots  # re-render the screenshots
+./gradlew :desktop:test --tests "*IconTest" -Picons=desktop/icons                 # re-render the app icon
 ```
+
+Releases: push a tag like `v0.1.0` and GitHub Actions builds the installer and publishes it.
 
 ## License
 

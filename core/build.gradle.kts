@@ -11,6 +11,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     api(libs.kotlinx.coroutines.core)
     implementation(libs.tnoodle.scrambles)
+    implementation(libs.tnoodle.min2phase) // Kociemba two-phase solver (cs.min2phase), already a runtime dependency of TNoodle
     testImplementation(kotlin("test"))
 }
 

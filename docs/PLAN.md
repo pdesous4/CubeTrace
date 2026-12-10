@@ -94,6 +94,8 @@ native/ble-helper/   C# console app (Windows Bluetooth API) ⇄ JSON lines over 
 | `solve_moves` | `solve_id`, `encoding_version`, `data` BLOB (compact move + ms offset stream, optional gyro quaternions) |
 | `cube` | `id` UUID, `name`, `puzzle`, `notes`, `retired` bool, timestamps |
 | `setting` | `key`, `value` (JSON) |
+| `trainer_case` | `case_key` (`oll:27`, `pll:Ua`, `f2l:12`), `status`, `alg?`, timestamps (added in `4.sqm`, §5.15) |
+| `detect_label` | `id`, `session_id`, `kind` (detected / tie / unsure), `suggested?`, `confidence?`, `candidates`, `reason`, `chosen`, `detector_version`, timestamps (added in `6.sqm`, §5.14) |
 | `goal` | `id`, `metric` (e.g. ao100), `target_ms`, `deadline?`, `session_id?` / `event?` (not in v1: added later as the first migration) |
 
 Every table except `setting` has `created_at`, `updated_at` and `deleted_at`.
@@ -164,6 +166,8 @@ Idle ─press─▶ Holding ─(held ≥ armDelay)─▶ Armed(green) ─release
 - Rolling averages use a sorted sliding window (binary-search insert/remove).
 - Summary: count, DNFs, +2s, best/worst single, mean, sample std dev, total time.
 - Sub-X %: share of solves under a threshold (user-defined thresholds).
+- Percentiles: p10/p25/p50/p75/p90 (any 1–99) for singles and for rolling ao5/ao12, DNFs counted as slowest. The inverse of sub-X: "my p70 is 12.4 s" ⇔ "70% of solves under 12.4 s". Pure functions in `core/stats`, filters apply.
+- Time patterns (`core/stats`, local time zone): mean and count by hour of day and by day of week; solves per calendar day; current and longest daily streak (a day counts with ≥ 1 non-deleted solve).
 - PB progression for single and each average.
 - Filters: mode (practice / comp, always one), date range, session, event, cube, time of day, retries included or excluded.
 - Cube comparison: the same stats for each cube side by side.
@@ -183,6 +187,9 @@ Style rules from the design notes:
 | PB history | Step chart of when each PB fell |
 | Per-phase | Stacked bars or lines of cross/F2L/OLL/PLL time over time |
 | Session/cube compare | Small multiples, never overlaid on a dual axis |
+| Time of day / day of week | Bars of mean time (count in the tooltip); hours with too few solves faded |
+| Calendar heatmap | GitHub-style year grid of solves per day (sequential blue scale), streak tiles beside it |
+| Percentiles | Table or small bar row of p10–p90, with the sub-X target shown on it |
 
 ### 5.8 Import and export
 - **Import:** csTimer JSON and CSV, then Twisty Timer and generic CSV. Flow: choose file → preview the sessions found → choose which to import → map to existing or new sessions. Dedupe on `import_key` (date + time + scramble). An optional **auto-detect** suggests each session's category (§5.14).
@@ -291,11 +298,44 @@ At least 80% of the readable scrambles (≥ 10) must agree; otherwise the sessio
 **Calibration wizard** (Data screen; offered from the import preview when references are missing):
 - A checklist: the user picks the categories they practise. Full is always required (it is the fallback reference).
 - Each chosen category collects only the solves still missing for it to be a reference (25 per training category, up to 50 full solves in total), counting solves the user already has. They are recorded in the normal timer (practice mode) into the user's 3x3 session of that category, created if missing, so the practice data is kept. A banner shows the step, progress and the instruction ("solve only the cross, then stop"); a step ends on its own once it has its solves, and can be skipped or the whole run stopped. The import preview is kept while calibrating and its suggestions refresh afterwards. (Implemented 2026-12-08.)
-- Full, cross and cross+F2L steps use regular scrambles. F2L and PLL need no calibration (the scramble decides). OLL and LL steps need last layer training scrambles, which TNoodle doesn't make: generate them by applying random OLL/PLL algorithms to a solved cube (not random-state, fine for calibration).
+- Full, cross and cross+F2L steps use regular scrambles. F2L and PLL need no calibration (the scramble decides). OLL and LL steps need last layer training scrambles, which TNoodle doesn't make: since 2026-12-10 their 3x3 OLL/LL sessions get random-state last layer scrambles from the trainer (§5.15).
 
 **Code:** `core/cube/Cube3` (sticker model, reused later by 3D and smart cubes) and `core/detect`, both pure Kotlin. Input: session scrambles, times, dates and name, plus reference data. Output: a category (or a tie, or Unsure), a confidence and a reason. Unit-tested with synthetic sessions. Desktop: preview integration and the wizard.
 
-**Later:** store each confirmed or corrected suggestion as a labelled example (locally). Once there are enough real labels, train a proper classifier on them to replace the hand-built one.
+**Labels (done 2026-12-10):** each import of a session auto-detect judged stores a `detect_label` row (`6.sqm`): the suggestion (category, tie pair or unsure), its confidence and ranked candidates, the reason, the category the user kept, and `CategoryDetector.VERSION`. Kept locally and not in exports yet (a restore gives sessions new ids). The session's solves stay in the session, so features can be recomputed later.
+
+**Later:** once there are enough real labels, train a proper classifier on them to replace the hand-built one.
+
+### 5.15 Trainers: cross, F2L, OLL, PLL (decided 2026-12-10)
+A **Train** screen with four trainers. Every attempt is a normal solve (practice mode) saved into the user's 3x3 session of the matching category, created if missing (as calibration does), so regular stats, charts and import/export keep working and training never mixes into full-solve stats. A solve also records which case it was, for per-case stats.
+
+| Trainer | Sets | Category | Case tag |
+|---|---|---|---|
+| Cross | Optimal cross length: random (any), exactly N, or a range (min–max), N = 1–8; cross colour: one colour, a chosen set, or colour neutral | Cross | `cross:<N>` |
+| F2L, random state | Cross solved, the four pairs and LL random | F2L | none |
+| F2L, single pair | 41 cases: three slots solved, one pair in the chosen case (FR slot, random AUF and LL) | Last slot | `f2l:<1–41>` |
+| OLL | 57 cases | OLL | `oll:<1–57>` |
+| PLL | 21 cases | PLL | `pll:<Aa…Z>` |
+
+**Scrambles: random state, never "inverse alg".** min2phase (Kociemba two-phase, GPLv3, by cs0x7f) already ships inside TNoodle (`cs.min2phase`), so there's no new dependency. The target state is built on `Cube3`, written as a facelet string and solved by min2phase. The scramble is the inverse of that solution: a normal-looking ~20-move scramble that doesn't give the case away.
+- OLL case: inverse case alg plus a random PLL and random AUFs, which gives every permutation of that orientation.
+- PLL case: inverse case alg with random pre and post AUF.
+- F2L pair: inverse case alg in FR plus a random LL state.
+- F2L random state: `Tools.randomCrossSolved()`.
+- Cross length (random / exactly N / range): random state, rejection-sampled on the cross solver's length. Short crosses (≤ 3) are too rare to sample, so they're built directly: a random state with the cross solved, then a random N-move cross scramble that the solver confirms is optimal at exactly N.
+- Generated in the background like the timer's queue. The same generator also gives the regular timer matching scrambles in F2L / OLL / PLL / Last slot sessions, replacing calibration's alg-based LL scrambles.
+
+**Cross solver** (`core/cube/CrossSolver`): BFS distance table over the 190,080 D-cross edge states (built once, in milliseconds), then walks down the table for one optimal solution. Other colours are handled by reorienting the cube first. After each cross attempt it shows the optimal length and a solution for the best colour(s) (with the grip rotation, e.g. `z2`); "More solutions" lists, for every chosen colour, solutions up to two moves past optimal (a depth-limited search over the same table, no wasted turns, ranked by fewer B then D turns).
+
+**Case data** (`core/train/Cases.kt`): id, name, group (e.g. OLL "Dot", "T"; PLL "Edges only"; F2L "Basic inserts") and a default alg plus 2–5 alternatives per case (2026-12-10: every candidate was checked by solving the case, mislabelled ones dropped; short OLL lists got left-hand mirrors of algs for the mirror case; F2L got `y' R` forms and short trigger sequences). Rotations, wide and slice moves are allowed; an alg that ends in another grip is handled. Diagrams aren't images: they're drawn on Canvas from `Cube3` states derived from the alg (OLL top view with side stickers, PLL with arrows computed from the permutation, F2L a 3-face view of the slot). Tests check that every alg keeps the expected part solved (F2L for OLL/PLL, other slots for F2L), that the cases are pairwise distinct up to AUF and y-moves, and that the counts are 57/21/41.
+
+**Case browser (OLL, PLL and F2L pairs; modelled on how J Perm's alg pages work, own design):** every case of the set on one page as a grid of cards, grouped (OLL by shape: Dot, Line, Square, …; PLL: edges only, adjacent corner swap, diagonal swap; F2L by pair position). Each card shows the diagram, number/name, the chosen alg, and a three-way status: **not learned / in progress / learned** (colour-coded, one click to cycle or pick). Per card the user can switch between a few common alternative algs (shipped in `Cases.kt`) or type their own. Header: progress per status (e.g. "23 learned · 8 learning · 26 not learned"), filter by status and group, and select whole groups.
+
+**Practice from the browser:** "Train" uses the selected cases, a quick pick by status ("Train in progress", "Train in progress + learned"), or one case alone. Selection is either plain random or **weighted toward weak cases** (unseen and slow cases get picked more; weight is based on the case's recent mean against the set's mean). Recap after each attempt: case, diagram, your alg, time, and buttons to change its status straight away. A case table with count, best, mean of the last 12 and trend, sortable to show the weakest first.
+
+**Storage:** `4.sqm` adds `solve.training_case TEXT NULL` and a `trainer_case` table (`set`, `case_id`, `status`, `alg?`, timestamps, `deleted_at`). Selections and the weighting option go in `setting`. Export and backup include both, and an import without them still works.
+
+**Code:** `core/train` (cases, the generator over a `Cube3` ↔ facelets bridge, cross solver, weighting, per-case stats), all pure Kotlin and unit-tested. `desktop/ui/TrainScreen.kt` plus case diagrams.
 
 ---
 
@@ -348,7 +388,18 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 - [x] `core/detect`: training scrambles first, then times for full / cross / cross+F2L; per-user references (practice sessions, else full-average ratios by date), name hints, thresholds, ties/Unsure, confidence + reason. Tests.
 - [x] Import preview: Auto-detect option, confidence badge, reason, pick buttons for ties, editable.
 - [x] Calibration wizard: category checklist, missing solves per step, saved as training sessions; last layer scrambles from F2L-preserving algorithms.
-- [ ] Later: store confirmed/corrected suggestions as labels; train a classifier once there are enough.
+- [x] Store confirmed/corrected suggestions as labels (`6.sqm` `detect_label`, done 2026-12-10).
+- [ ] Later: train a classifier once there are enough labels.
+
+### Phase 4c: Trainers (§5.15)
+- [x] `Cube3` → facelets bridge; min2phase scrambles for a target state; random-state F2L.
+- [x] Case data: 57 OLL, 21 PLL, 41 F2L with algs, groups and validation tests.
+- [x] Cross solver (BFS table, optimal length + solution, any colour); cross-in-N generator.
+- [x] `4.sqm`: `solve.training_case`, `trainer_case`; repositories; export/backup.
+- [x] Train screen: trainer picker; case browser (grouped grid, diagrams, not learned / in progress / learned, alt + custom algs, progress, filters); train by selection or status; recap after each attempt. Cross: random / exactly N / range, colour choice.
+- [x] Weighted selection and per-case stats table (weakest first).
+- [x] Training sessions (F2L / OLL / PLL / Last slot) get matching scrambles in the regular timer; calibration switches to them.
+- [x] F2L cases use the standard numbering (2026-12-10, `5.sqm` moves existing tags); algs merged from verified sources (5–10 per case).
 
 ### Phase 5: Splits (MVP 6)
 - [x] Manual splits (presets CFOP / Roux / ZZ / BLD or custom phases per session; the stop key splits); per-phase stats and chart; csTimer multi-phase splits on import (done 2026-12-09).
@@ -374,8 +425,9 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 Roughly in priority order:
 - All WCA events.
 - Histogram, PB history, session and cube comparison.
+- Percentiles and time patterns (§5.6): time-of-day and day-of-week charts, calendar heatmap, streaks. Ideas borrowed from flowtimer.io (reviewed 2026-12-10).
 - Gear tracking UI and goals.
-- OLL/PLL/ZBLL trainers with per-case times and weak-case highlighting; cross trainer.
+- ZBLL / COLL trainers (cross, F2L, OLL and PLL moved to Phase 4c).
 - Stackmat input.
 - Passive audio splits and TPS.
 - Virtual cube (keyboard controls).

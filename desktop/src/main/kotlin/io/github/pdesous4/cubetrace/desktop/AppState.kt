@@ -6,13 +6,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.KeyEvent
 import io.github.pdesous4.cubetrace.core.model.AppSettings
 import io.github.pdesous4.cubetrace.core.detect.Calibration
-import io.github.pdesous4.cubetrace.core.detect.LastLayerScrambles
+
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.StatsScope
 import io.github.pdesous4.cubetrace.core.scramble.TNoodleScrambler
 import io.github.pdesous4.cubetrace.desktop.data.ImportExport
 import io.github.pdesous4.cubetrace.desktop.timer.ScrambleQueue
 import io.github.pdesous4.cubetrace.desktop.timer.TimerController
+import io.github.pdesous4.cubetrace.desktop.trainer.TrainerState
 import io.github.pdesous4.cubetrace.core.model.SolveMode
 import io.github.pdesous4.cubetrace.core.model.CompRound
 import io.github.pdesous4.cubetrace.core.model.ModeRules
@@ -66,6 +67,7 @@ data class CalibrationRun(val steps: List<CalibrationStep>, val index: Int = 0) 
 /** Top-level screens. Every one but [SETTINGS] is a tab in the top bar; settings open from the gear. */
 enum class Screen(val label: String) {
     TIMER("Timer"),
+    TRAIN("Train"),
     SOLVES("Solves"),
     STATS("Stats"),
     CHARTS("Charts"),
@@ -155,8 +157,9 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     /** Set when a calibration finishes, until the user dismisses the note. */
     var calibrationFinished by mutableStateOf(false)
 
-    /** Window-level key handler: timer keys work only on the timer screen. */
-    fun onKey(event: KeyEvent): Boolean = screen == Screen.TIMER && timer.onKey(event)
+    /** Window-level key handler: timer keys work on the timer screen, and on the Train screen while practising. */
+    fun onKey(event: KeyEvent): Boolean =
+        (screen == Screen.TIMER || (screen == Screen.TRAIN && trainer.practising != null)) && timer.onKey(event)
 
     fun abandonRound(roundId: String) {
         scope.launch { container.rounds.abandon(roundId) }
@@ -252,6 +255,9 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
             buildJournal(st.solves, st.summary, zone, LocalDate.now(zone))
         }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, null)
 
+    /** The Train screen: case status, per-case stats and practice (plan §5.15). */
+    val trainer = TrainerState(container, scope, timer, settings, sessions, currentSession)
+
     init {
         // The timer follows the current session, mode and settings on every screen.
         scope.launch {
@@ -323,9 +329,8 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     /** Goes back to the current step's session (after switching away). */
     fun enterCalibrationStep() {
         val step = calibration?.step ?: return
-        timer.customScrambles = if (Calibration.usesLastLayerScrambles(step.category)) {
-            step.sessionId to { LastLayerScrambles.generate() }
-        } else null
+        // OLL and LL sessions get last layer scrambles on their own (TimerController).
+        timer.customScrambles = null
         updateSettings { it.copy(currentSessionId = step.sessionId, statsScope = StatsScope.SESSION, currentMode = SolveMode.PRACTICE) }
         screen = Screen.TIMER
     }

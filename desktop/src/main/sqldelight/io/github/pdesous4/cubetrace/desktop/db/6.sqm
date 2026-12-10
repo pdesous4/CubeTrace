@@ -1,0 +1,16 @@
+-- v6 -> v7: auto-detect labels (plan §5.14). What auto-detect suggested for an imported
+-- session and the category the user kept.
+CREATE TABLE detect_label (
+    id TEXT NOT NULL PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    suggested TEXT,
+    confidence REAL,
+    candidates TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    chosen TEXT NOT NULL,
+    detector_version INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);

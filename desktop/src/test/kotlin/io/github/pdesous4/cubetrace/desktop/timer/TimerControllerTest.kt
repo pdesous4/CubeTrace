@@ -8,6 +8,7 @@ import io.github.pdesous4.cubetrace.core.scramble.Scrambler
 import io.github.pdesous4.cubetrace.core.stats.NewPb
 import io.github.pdesous4.cubetrace.core.stats.PbScope
 import io.github.pdesous4.cubetrace.core.timer.TimerState
+import io.github.pdesous4.cubetrace.core.train.TrainingScramble
 import io.github.pdesous4.cubetrace.desktop.AppContainer
 import io.github.pdesous4.cubetrace.desktop.data.Databases
 import kotlinx.coroutines.CoroutineScope
@@ -111,11 +112,12 @@ class TimerControllerTest {
     @Test fun `custom scrambles apply only to their session`() = runBlocking {
         val session = setUp(SolveMode.PRACTICE)
         var n = 0
-        timer.customScrambles = session.id to { "U R${++n}" }
+        timer.customScrambles = session.id to { TrainingScramble("U R${++n}", caseKey = "oll:$n") }
         settle()
         assertEquals("U R1", timer.scramble?.text)
         solve(3_000)
         assertEquals("U R1", saved(session).single().scramble)
+        assertEquals("oll:1", saved(session).single().trainingCase, "the case is saved with the solve")
         assertEquals("U R2", timer.scramble?.text, "the next one is custom too")
 
         val other = container.sessions.create("Other", "333")
@@ -125,6 +127,18 @@ class TimerControllerTest {
         timer.bind(session, SolveMode.PRACTICE, AppSettings()); settle()
         timer.customScrambles = null; settle()
         assertTrue(timer.scramble!!.text.startsWith("R U F"), "back to TNoodle when cleared")
+    }
+
+    @Test fun `3x3 training sessions get training scrambles`() = runBlocking {
+        val pll = container.sessions.create("PLL", "333", "pll")
+        timer.bind(pll, SolveMode.PRACTICE, AppSettings()); settle()
+        val text = assertNotNull(timer.scramble?.text)
+        assertEquals(io.github.pdesous4.cubetrace.core.cube.ScrambleKind.PLL, io.github.pdesous4.cubetrace.core.cube.classifyScramble(text), text)
+        assertTrue(timer.scramble?.trainingCase?.startsWith("pll:") == true, "PLL scrambles are one case, so per-case stats count them")
+
+        val oh = container.sessions.create("OH PLL", "333oh", "pll")
+        timer.bind(oh, SolveMode.PRACTICE, AppSettings()); settle()
+        assertTrue(timer.scramble!!.text.startsWith("R U F"), "only 3x3 sessions; others keep TNoodle")
     }
 
     @Test fun `penalty, delete and undo on the last solve`() = runBlocking {

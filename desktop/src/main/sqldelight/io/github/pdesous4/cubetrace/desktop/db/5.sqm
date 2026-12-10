@@ -1,0 +1,47 @@
+-- v5 -> v6: F2L pair cases take the standard numbering (speedsolving wiki).
+-- Case tags on solves and trainer state move with their case. Keys go through 'tmp:' first,
+-- so swaps (15 <-> 16) never collide on trainer_case's primary key.
+UPDATE solve SET training_case = CASE training_case
+    WHEN 'f2l:15' THEN 'tmp:16'
+    WHEN 'f2l:16' THEN 'tmp:15'
+    WHEN 'f2l:25' THEN 'tmp:36'
+    WHEN 'f2l:26' THEN 'tmp:34'
+    WHEN 'f2l:27' THEN 'tmp:33'
+    WHEN 'f2l:28' THEN 'tmp:35'
+    WHEN 'f2l:29' THEN 'tmp:32'
+    WHEN 'f2l:30' THEN 'tmp:31'
+    WHEN 'f2l:31' THEN 'tmp:26'
+    WHEN 'f2l:32' THEN 'tmp:25'
+    WHEN 'f2l:33' THEN 'tmp:30'
+    WHEN 'f2l:34' THEN 'tmp:29'
+    WHEN 'f2l:35' THEN 'tmp:27'
+    WHEN 'f2l:36' THEN 'tmp:28'
+    WHEN 'f2l:37' THEN 'tmp:38'
+    WHEN 'f2l:38' THEN 'tmp:39'
+    WHEN 'f2l:39' THEN 'tmp:40'
+    WHEN 'f2l:40' THEN 'tmp:37'
+    ELSE training_case END
+WHERE training_case LIKE 'f2l:%';
+UPDATE solve SET training_case = 'f2l:' || substr(training_case, 5) WHERE training_case LIKE 'tmp:%';
+UPDATE trainer_case SET case_key = CASE case_key
+    WHEN 'f2l:15' THEN 'tmp:16'
+    WHEN 'f2l:16' THEN 'tmp:15'
+    WHEN 'f2l:25' THEN 'tmp:36'
+    WHEN 'f2l:26' THEN 'tmp:34'
+    WHEN 'f2l:27' THEN 'tmp:33'
+    WHEN 'f2l:28' THEN 'tmp:35'
+    WHEN 'f2l:29' THEN 'tmp:32'
+    WHEN 'f2l:30' THEN 'tmp:31'
+    WHEN 'f2l:31' THEN 'tmp:26'
+    WHEN 'f2l:32' THEN 'tmp:25'
+    WHEN 'f2l:33' THEN 'tmp:30'
+    WHEN 'f2l:34' THEN 'tmp:29'
+    WHEN 'f2l:35' THEN 'tmp:27'
+    WHEN 'f2l:36' THEN 'tmp:28'
+    WHEN 'f2l:37' THEN 'tmp:38'
+    WHEN 'f2l:38' THEN 'tmp:39'
+    WHEN 'f2l:39' THEN 'tmp:40'
+    WHEN 'f2l:40' THEN 'tmp:37'
+    ELSE case_key END
+WHERE case_key LIKE 'f2l:%';
+UPDATE trainer_case SET case_key = 'f2l:' || substr(case_key, 5) WHERE case_key LIKE 'tmp:%';

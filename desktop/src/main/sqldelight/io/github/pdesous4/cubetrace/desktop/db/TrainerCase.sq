@@ -1,0 +1,26 @@
+-- Trainer state per case (plan §5.15). Added in 4.sqm.
+-- case_key: "oll:27", "pll:Ua", "f2l:12". status: NOT_LEARNED / LEARNING / LEARNED.
+-- alg: the user's chosen alg (one of the alternatives or their own); NULL = the default.
+-- A case without a row is NOT_LEARNED with the default alg.
+
+CREATE TABLE trainer_case (
+    case_key TEXT NOT NULL PRIMARY KEY,
+    status TEXT NOT NULL,
+    alg TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+selectAll:
+SELECT case_key, status, alg FROM trainer_case WHERE deleted_at IS NULL;
+
+upsertStatus:
+INSERT INTO trainer_case (case_key, status, alg, created_at, updated_at)
+VALUES (:caseKey, :status, NULL, :now, :now)
+ON CONFLICT(case_key) DO UPDATE SET status = excluded.status, deleted_at = NULL, updated_at = excluded.updated_at;
+
+upsertAlg:
+INSERT INTO trainer_case (case_key, status, alg, created_at, updated_at)
+VALUES (:caseKey, 'NOT_LEARNED', :alg, :now, :now)
+ON CONFLICT(case_key) DO UPDATE SET alg = excluded.alg, deleted_at = NULL, updated_at = excluded.updated_at;

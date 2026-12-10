@@ -45,6 +45,8 @@ data class Solve(
     val mode: SolveMode = SolveMode.PRACTICE,
     /** The comp round this solve belongs to. Only set in comp mode. */
     val roundId: String? = null,
+    /** The trainer case this solve practised, e.g. "oll:27", "pll:Ua", "cross:6" (plan §5.15). */
+    val trainingCase: String? = null,
 ) {
     init {
         require(mode == SolveMode.COMP || roundId == null) { "Only comp solves belong to a round" }

@@ -6,8 +6,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 
-/** A scramble with its 2D picture (SVG), ready to show. */
-data class ScrambleWithImage(val text: String, val svg: String?)
+/** A scramble with its 2D picture (SVG), ready to show. [trainingCase] tags the solve (plan §5.15). */
+data class ScrambleWithImage(val text: String, val svg: String?, val trainingCase: String? = null)
 
 /**
  * Keeps the next scramble for each event generated in the background, so a

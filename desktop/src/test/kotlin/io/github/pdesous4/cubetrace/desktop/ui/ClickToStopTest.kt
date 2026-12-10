@@ -42,7 +42,7 @@ class ClickToStopTest {
             scene.render(t); t += 16_000_000
             scene.sendPointerEvent(PointerEventType.Release, at)
         }
-        val statsTab = Offset(373f, 34f)
+        val statsTab = Offset(457f, 34f)
 
         frames()
         // Control: while idle, the click reaches the tab.

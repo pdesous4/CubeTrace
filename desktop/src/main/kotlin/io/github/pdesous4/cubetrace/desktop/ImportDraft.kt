@@ -9,6 +9,7 @@ import io.github.pdesous4.cubetrace.core.detect.Detection
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.Session
 import io.github.pdesous4.cubetrace.core.parse.ImportPlan
+import io.github.pdesous4.cubetrace.core.train.TrainerCaseState
 import io.github.pdesous4.cubetrace.desktop.data.ImportTarget
 
 /** One session found in an import file, with the user's choices for it. */
@@ -42,10 +43,14 @@ class ImportDraft {
     val found = mutableStateListOf<FoundSession>()
     var autoDetect by mutableStateOf(true)
 
+    /** Trainer case states in a CubeTrace export, restored with the import (only for cases the user hasn't touched). */
+    var trainerCases: List<TrainerCaseState> = emptyList()
+
     val isOpen: Boolean get() = found.isNotEmpty()
 
     fun clear() {
         found.clear()
         fileName = null
+        trainerCases = emptyList()
     }
 }

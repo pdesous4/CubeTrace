@@ -225,6 +225,9 @@ class CategoryDetector(references: List<Session>) {
     private data class Scored(val e: Expectation, val z: Double, val weight: Double)
 
     companion object {
+        /** Bumped whenever the rules or thresholds change, so stored [DetectLabel]s say which detector made them. */
+        const val VERSION = 1
+
         /** The categories auto-detect can suggest. Last slot, BLD and custom ones are never guessed. */
         val DETECTABLE = listOf(Categories.FULL, "cross", Categories.CROSS_F2L, "f2l", "ll", "oll", "pll")
 

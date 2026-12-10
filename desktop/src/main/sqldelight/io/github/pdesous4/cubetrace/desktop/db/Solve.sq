@@ -17,6 +17,8 @@ CREATE TABLE solve (
     source TEXT NOT NULL,
     -- Set by importers to skip duplicates when the same file is imported twice.
     import_key TEXT,
+    -- The trainer case practised ("oll:27", "pll:Ua", "cross:6"); NULL for other solves. Added in 4.sqm.
+    training_case TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     deleted_at INTEGER
@@ -57,10 +59,10 @@ ORDER BY solved_at, rowid;
 insert:
 INSERT INTO solve (
     id, session_id, time_ms, penalty, scramble, event, mode, round_id, cube_id,
-    comment, solved_at, retry_of, source, import_key, created_at, updated_at
+    comment, solved_at, retry_of, source, import_key, training_case, created_at, updated_at
 ) VALUES (
     :id, :sessionId, :timeMs, :penalty, :scramble, :event, :mode, :roundId, :cubeId,
-    :comment, :solvedAt, :retryOf, :source, :importKey, :now, :now
+    :comment, :solvedAt, :retryOf, :source, :importKey, :trainingCase, :now, :now
 );
 
 setPenalty:

@@ -80,13 +80,14 @@ fun AppShell(state: AppState) {
                 TopBar(state)
                 HorizontalDivider()
                 Row(Modifier.fillMaxSize()) {
-                    if (screen != Screen.SETTINGS) {
+                    if (screen != Screen.SETTINGS && screen != Screen.TRAIN) {
                         SessionSidebar(state)
                         VerticalDivider()
                     }
                     Box(Modifier.weight(1f).fillMaxHeight().padding(24.dp)) {
                         when (screen) {
                             Screen.TIMER -> TimerScreen(state)
+                            Screen.TRAIN -> TrainScreen(state)
                             Screen.SOLVES -> SolvesScreen(state)
                             Screen.STATS -> StatsScreen(state)
                             Screen.CHARTS -> ChartsScreen(state)
@@ -120,6 +121,7 @@ private fun Modifier.stopTimerOnClick(state: AppState): Modifier = pointerInput(
 
 private fun AppState.go(to: Screen) {
     timer.cancel()
+    if (to != Screen.TRAIN) trainer.stop() // practice records into a training session; leaving ends it
     screen = to
 }
 
@@ -134,7 +136,8 @@ private fun TopBar(state: AppState) {
         Text("CubeTrace", fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 20.dp))
         Screen.entries.filter { it != Screen.SETTINGS }.forEach { s -> Tab(s.label, state.screen == s) { state.go(s) } }
         Spacer(Modifier.weight(1f))
-        SingleChoiceSegmentedButtonRow(Modifier.height(36.dp)) {
+        // Training is always practice, so the mode toggle would only mislead there.
+        if (state.screen != Screen.TRAIN) SingleChoiceSegmentedButtonRow(Modifier.height(36.dp)) {
             SolveMode.entries.forEachIndexed { i, mode ->
                 SegmentedButton(
                     selected = settings.currentMode == mode,

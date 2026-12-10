@@ -1,5 +1,6 @@
 package io.github.pdesous4.cubetrace.core.model
 
+import io.github.pdesous4.cubetrace.core.cube.Face
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -41,6 +42,7 @@ data class AppSettings(
     val autoBackup: Boolean = true,
     /** Session sidebar groups the user collapsed, by [sessionGroupKey]. */
     val collapsedGroups: Set<String> = emptySet(),
+    val trainer: TrainerSettings = TrainerSettings(),
 ) {
     init {
         require(armDelayMs in 300..550) { "armDelayMs must be 300..550" }
@@ -70,3 +72,28 @@ data class AppSettings(
         }
     }
 }
+
+/** Which trainer is open (plan §5.15). */
+enum class TrainerKind { CROSS, F2L, OLL, PLL }
+
+/**
+ * Trainer preferences. Colours are named by their WCA home face: U white, D yellow, F green,
+ * B blue, R red, L orange.
+ */
+@Serializable
+data class TrainerSettings(
+    val kind: TrainerKind = TrainerKind.OLL,
+    /** The cross colour solved on the bottom in the F2L, OLL and PLL trainers. */
+    val crossColor: Face = Face.U,
+    /** Cross trainer: colours to pick from (more than one = colour neutral). */
+    val crossColors: Set<Face> = setOf(Face.U),
+    /** Cross trainer: optimal length range; 1..8 is random, min == max is exactly N. */
+    val crossMin: Int = 1,
+    val crossMax: Int = 8,
+    /** F2L trainer: single-pair cases (true) or random-state F2L (false). */
+    val f2lCases: Boolean = false,
+    /** Cases ticked in the case browsers, by key ("oll:27"). */
+    val selected: Set<String> = emptySet(),
+    /** Pick slow and unseen cases more often. */
+    val weighted: Boolean = true,
+)

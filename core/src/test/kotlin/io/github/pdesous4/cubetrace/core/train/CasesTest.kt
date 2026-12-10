@@ -1,0 +1,155 @@
+package io.github.pdesous4.cubetrace.core.train
+
+import io.github.pdesous4.cubetrace.core.cube.Cube3
+import io.github.pdesous4.cubetrace.core.cube.Face
+import io.github.pdesous4.cubetrace.core.cube.Move
+import io.github.pdesous4.cubetrace.core.cube.Vec3
+import io.github.pdesous4.cubetrace.core.cube.inverseTurns
+import io.github.pdesous4.cubetrace.core.cube.parseTurns
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class CasesTest {
+    private fun u(k: Int) = List(k) { Move(Face.U, 1) }
+
+    private fun allAlgs(set: CaseSet) = Cases.of(set).flatMap { c -> c.algs.map { c to it } }
+
+    @Test fun `case counts and ids`() {
+        assertEquals((1..57).map { it.toString() }, Cases.OLL.map { it.id })
+        assertEquals(21, Cases.PLL.size)
+        assertEquals((1..41).map { it.toString() }, Cases.F2L.map { it.id })
+        assertEquals(57 + 21 + 41, (Cases.OLL + Cases.PLL + Cases.F2L).map { it.key }.toSet().size)
+        assertEquals("OLL 27", Cases.byKey("oll:27")?.name)
+        assertEquals("Ua perm", Cases.byKey("pll:Ua")?.name)
+        assertNotNull(Cases.byKey("f2l:41"))
+    }
+
+    @Test fun `every case has several distinct algs`() {
+        for (c in Cases.OLL + Cases.PLL + Cases.F2L) {
+            assertTrue(c.algs.size >= 2, "${c.name} has ${c.algs.size} alg")
+            assertEquals(c.algs.size, c.algs.toSet().size, "${c.name} repeats an alg")
+        }
+    }
+
+    // ---- OLL -------------------------------------------------------------------------------
+
+    @Test fun `OLL algs keep F2L and orient the last layer`() {
+        for ((case, alg) in allAlgs(CaseSet.OLL)) {
+            assertTrue(Cube3.SOLVED.applyAlg(alg).f2lSolved(Face.D), "${case.name}: $alg breaks F2L")
+            val s = case.state(alg)
+            assertTrue(s.f2lSolved(Face.D))
+            assertFalse(s.faceOriented(Face.U), "${case.name}: $alg is not an OLL")
+            assertEquals(CaseShape.ollKey(case.state()), CaseShape.ollKey(s), "${case.name}: $alg is a different case")
+        }
+    }
+
+    @Test fun `the 57 OLL cases are distinct, so every case is there`() {
+        // There are exactly 57 unsolved orientation patterns up to AUF.
+        assertEquals(57, Cases.OLL.map { CaseShape.ollKey(it.state()) }.toSet().size)
+    }
+
+    @Test fun `OLL groups match the edges and corners`() {
+        for (c in Cases.OLL) {
+            val s = c.state()
+            val edges = CaseShape.orientedEdges(s)
+            val corners = CaseShape.orientedCorners(s)
+            when (c.group) {
+                "Dot" -> assertEquals(0, edges, c.name)
+                "Cross (OCLL)" -> { assertEquals(4, edges, c.name); assertTrue(corners < 4, c.name) }
+                "Corners oriented" -> { assertEquals(2, edges, c.name); assertEquals(4, corners, c.name) }
+                else -> { assertEquals(2, edges, c.name); assertTrue(corners < 4, c.name) }
+            }
+        }
+        // Line cases have the two oriented edges opposite each other.
+        for (c in Cases.OLL.filter { it.group == "Line" }) {
+            val p = CaseShape.orientationPattern(c.state())
+            assertTrue((p[1] == 'X' && p[7] == 'X') || (p[3] == 'X' && p[5] == 'X'), c.name)
+        }
+        // Spot checks by pattern: Sune has one corner up and the others twisted the same way.
+        assertEquals(1, CaseShape.orientedCorners(Cases.byKey("oll:27")!!.state()))
+        assertEquals(0, CaseShape.orientedCorners(Cases.byKey("oll:21")!!.state()))
+    }
+
+    // ---- PLL -------------------------------------------------------------------------------
+
+    /** Every state of [case] with a U turn before and after it. */
+    private fun pllStates(case: AlgCase, alg: String = case.alg): Set<Cube3> {
+        val undo = parseTurns(alg).inverseTurns()
+        return (0 until 4).flatMap { a ->
+            (0 until 4).map { b -> Cube3.SOLVED.apply(u(b)).applyTurns(undo).normalized().apply(u(a)) }
+        }.toSet()
+    }
+
+    @Test fun `PLL algs keep F2L and orientation`() {
+        for ((case, alg) in allAlgs(CaseSet.PLL)) {
+            assertTrue(Cube3.SOLVED.applyAlg(alg).let { it.f2lSolved(Face.D) && it.faceOriented(Face.U) }, "${case.name}: $alg")
+            val s = case.state(alg)
+            assertFalse((0 until 4).any { s.apply(u(it)).isSolved }, "${case.name}: $alg does nothing")
+            assertTrue(s in pllStates(case), "${case.name}: $alg is a different case")
+        }
+    }
+
+    @Test fun `the 21 PLL cases are distinct`() {
+        val sets = Cases.PLL.map { pllStates(it) }
+        for (i in sets.indices) for (j in i + 1 until sets.size) {
+            assertTrue(sets[i].intersect(sets[j]).isEmpty(), "${Cases.PLL[i].name} = ${Cases.PLL[j].name}")
+        }
+    }
+
+    private val corners = listOf(Vec3(1, 1, 1), Vec3(1, 1, -1), Vec3(-1, 1, -1), Vec3(-1, 1, 1))
+    private val edges = listOf(Vec3(0, 1, 1), Vec3(1, 1, 0), Vec3(0, 1, -1), Vec3(-1, 1, 0))
+
+    private fun inPlace(c: Cube3, pos: Vec3): Boolean =
+        Vec3.AXIS.entries.filter { pos * it.value == 1 }.all { (face, n) -> c.colorAt(pos, n) == face }
+
+    /** Corners in place for the best U turn: (count, the two in place are adjacent). */
+    private fun cornersInPlace(c: Cube3): List<List<Int>> =
+        (0 until 4).map { k -> val s = c.apply(u(k)); corners.indices.filter { inPlace(s, corners[it]) } }
+
+    @Test fun `PLL groups match the permutation`() {
+        for (c in Cases.PLL) {
+            val s = c.state()
+            val aufs = (0 until 4).map { s.apply(u(it)) }
+            // With one AUF, only one kind of piece is out of place.
+            fun onlyOut(out: List<Vec3>, home: List<Vec3>) = aufs.any { a -> home.all { inPlace(a, it) } && !out.all { inPlace(a, it) } }
+            when (c.group) {
+                "Edges only" -> assertTrue(onlyOut(edges, corners), c.name)
+                "Corners only" -> assertTrue(onlyOut(corners, edges), c.name)
+                "Adjacent swap" -> assertTrue(cornersInPlace(s).any { it.size == 2 && (it[1] - it[0]) % 2 == 1 }, c.name)
+                "Diagonal swap" -> assertTrue(cornersInPlace(s).any { it.size == 2 && (it[1] - it[0]) == 2 }, c.name)
+                else -> error("Unknown group ${c.group}")
+            }
+        }
+    }
+
+    // ---- F2L -------------------------------------------------------------------------------
+
+    @Test fun `F2L algs solve only the front-right pair`() {
+        for ((case, alg) in allAlgs(CaseSet.F2L)) {
+            val s = case.state(alg)
+            assertTrue(CaseShape.otherSlotsSolved(s), "${case.name}: $alg disturbs another slot")
+            assertFalse(s.f2lSolved(Face.D), "${case.name}: $alg does nothing")
+            assertEquals(CaseShape.f2lKey(case.state()), CaseShape.f2lKey(s), "${case.name}: $alg is a different case")
+        }
+    }
+
+    @Test fun `the 41 F2L cases are distinct and grouped by where the pieces are`() {
+        assertEquals(41, Cases.F2L.map { CaseShape.f2lKey(it.state()) }.toSet().size)
+        for (c in Cases.F2L) {
+            val s = c.state()
+            val spot = CaseShape.pairSpot(s)
+            val expected = when (c.group) {
+                "Basic inserts", "Corner on top, facing side" -> spot == CaseShape.PairSpot.BOTH_TOP && !CaseShape.cornerFacesUp(s)
+                "Corner on top, facing up" -> spot == CaseShape.PairSpot.BOTH_TOP && CaseShape.cornerFacesUp(s)
+                "Edge in slot" -> spot == CaseShape.PairSpot.CORNER_TOP_EDGE_SLOT
+                "Corner in slot" -> spot == CaseShape.PairSpot.CORNER_SLOT_EDGE_TOP
+                "Both in slot" -> spot == CaseShape.PairSpot.BOTH_SLOT
+                else -> false
+            }
+            assertTrue(expected, "${c.name} is not '${c.group}' ($spot)")
+        }
+    }
+}

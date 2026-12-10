@@ -1,5 +1,7 @@
 package io.github.pdesous4.cubetrace.desktop.timer
 
+import io.github.pdesous4.cubetrace.core.train.TrainingScramble
+import io.github.pdesous4.cubetrace.core.train.TrainingScrambler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -120,9 +122,10 @@ class TimerController(
 
     /**
      * Scrambles from somewhere other than TNoodle for one session id, e.g. calibration's last
-     * layer scrambles. Null = TNoodle everywhere.
+     * layer scrambles or the trainer's cases. Called off the UI thread. Null = the session's usual
+     * scrambles (TNoodle, or training scrambles for a 3x3 training category).
      */
-    var customScrambles: Pair<String, () -> String>? = null
+    var customScrambles: Pair<String, () -> TrainingScramble>? = null
         set(value) {
             if (field == value) return
             field = value
@@ -159,7 +162,9 @@ class TimerController(
 
     /** Called whenever the session, mode or settings change. */
     fun bind(session: SessionInfo?, mode: SolveMode, settings: AppSettings) {
-        val contextChanged = session?.id != this.session?.id || session?.event != this.session?.event || mode != this.mode
+        val contextChanged = session?.id != this.session?.id || session?.event != this.session?.event || mode != this.mode ||
+            session?.category != this.session?.category ||
+            (settings.trainer.crossColor != this.settings.trainer.crossColor && trainingCategory(session) != null)
         this.session = session
         this.mode = mode
         this.settings = settings
@@ -295,6 +300,7 @@ class TimerController(
         }
         val mode = mode
         val scrambleText = scramble?.text.orEmpty()
+        val trainingCase = scramble?.trainingCase
         val retryOf = retrying?.let { it.retryOf ?: it.id }
         retrying = null
         deleted = null
@@ -316,6 +322,7 @@ class TimerController(
                 val solve = Solve(
                     timeMs = timeMs, penalty = penalty, solvedAt = clock(), scramble = scrambleText,
                     event = session.event, mode = mode, roundId = roundId, retryOf = retryOf, splits = splits,
+                    trainingCase = trainingCase,
                 )
                 container.solves.add(session.id, solve)
                 var completed = false
@@ -448,7 +455,7 @@ class TimerController(
         retrying = solve
         scrambleJob?.cancel()
         scramble = null // until the old scramble is loaded, so a quick start can't use the wrong one
-        scrambleJob = scope.launch { scramble = scrambles.withImage(event, solve.scramble) }
+        scrambleJob = scope.launch { scramble = scrambles.withImage(event, solve.scramble).copy(trainingCase = solve.trainingCase) }
     }
 
     /** Gives up the retry and goes back to a fresh scramble. */
@@ -473,6 +480,20 @@ class TimerController(
 
     private fun isIdle() = state is TimerState.Idle || state is TimerState.Stopped
 
+    /** Throws away the scramble on screen (and any retry) for a fresh one, e.g. after trainer options change. */
+    fun newScramble() {
+        if (!isIdle()) return
+        retrying = null
+        stashed = null
+        loadNextScramble()
+    }
+
+    private val trainingScrambler = TrainingScrambler()
+
+    /** The training category whose scrambles [s] gets from the trainer, or null for TNoodle. */
+    private fun trainingCategory(s: SessionInfo?): String? =
+        s?.category?.takeIf { s.event == "333" && it in TRAINING_SCRAMBLES }
+
     private fun loadNextScramble() {
         val event = session?.event ?: return
         scrambleJob?.cancel()
@@ -482,9 +503,16 @@ class TimerController(
             return
         }
         val custom = customScrambles?.takeIf { it.first == session?.id }?.second
+            ?: trainingCategory(session)?.let { category ->
+                val color = settings.trainer.crossColor
+                { checkNotNull(trainingScrambler.forCategory(category, color)) }
+            }
         if (custom != null) {
             scramble = null
-            scrambleJob = scope.launch { scramble = scrambles.withImage(event, withContext(Dispatchers.Default) { custom() }) }
+            scrambleJob = scope.launch {
+                val t = withContext(Dispatchers.Default) { custom() }
+                scramble = scrambles.withImage(event, t.scramble).copy(trainingCase = t.caseKey)
+            }
             return
         }
         if (!scrambles.supports(event)) {
@@ -495,3 +523,6 @@ class TimerController(
         scrambleJob = scope.launch { scramble = scrambles.next(event) }
     }
 }
+
+/** 3x3 training categories whose sessions get training scrambles instead of TNoodle's (plan §5.15). */
+private val TRAINING_SCRAMBLES = setOf("f2l", "oll", "ll", "pll", "ls")

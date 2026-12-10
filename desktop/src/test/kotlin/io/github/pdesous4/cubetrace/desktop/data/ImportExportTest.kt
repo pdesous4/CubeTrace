@@ -132,7 +132,7 @@ class ImportExportTest {
         val plain = container.sessions.create("Plain", "333", phases = listOf("C", "F", "O", "P"))
         container.solves.addAll(plain.id, found.solves.map { it.copy(id = "p-${it.scramble}", splits = emptyList()) })
         val result = data.import(found, ImportTarget.Existing(plain.id))
-        assertEquals(ImportResult(added = 0, splitsAdded = 2), result)
+        assertEquals(ImportResult(added = 0, splitsAdded = 2, sessionId = plain.id), result)
         val filled = container.solves.observeSession(plain.id).first()
         assertEquals(listOf("C", "F", "O"), filled[0].splits.map { it.phase }, "renamed after the session's phases")
         assertEquals(ImportResult(0, 0), data.import(found, ImportTarget.Existing(plain.id)), "nothing left to do")

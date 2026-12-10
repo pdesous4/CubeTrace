@@ -10,6 +10,10 @@ import io.github.pdesous4.cubetrace.desktop.data.SqlCompRoundRepository
 import io.github.pdesous4.cubetrace.desktop.data.SqlSessionRepository
 import io.github.pdesous4.cubetrace.desktop.data.SqlSettingsRepository
 import io.github.pdesous4.cubetrace.desktop.data.SqlSolveRepository
+import io.github.pdesous4.cubetrace.desktop.data.SqlTrainerRepository
+import io.github.pdesous4.cubetrace.desktop.data.SqlDetectLabelRepository
+import io.github.pdesous4.cubetrace.core.repo.DetectLabelRepository
+import io.github.pdesous4.cubetrace.core.repo.TrainerRepository
 import io.github.pdesous4.cubetrace.desktop.db.CubeTraceDatabase
 import java.nio.file.Path
 
@@ -28,4 +32,6 @@ class AppContainer(db: CubeTraceDatabase, val backupDir: Path?) {
     val solves: SolveRepository = SqlSolveRepository(db)
     val rounds: CompRoundRepository = SqlCompRoundRepository(db)
     val settings: SettingsRepository = SqlSettingsRepository(db)
+    val trainer: TrainerRepository = SqlTrainerRepository(db)
+    val detectLabels: DetectLabelRepository = SqlDetectLabelRepository(db)
 }

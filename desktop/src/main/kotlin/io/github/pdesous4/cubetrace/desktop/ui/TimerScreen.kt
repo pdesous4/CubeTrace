@@ -191,7 +191,7 @@ private fun CalibrationBanner(state: AppState) {
 }
 
 @Composable
-private fun ScrambleBar(timer: TimerController) {
+internal fun ScrambleBar(timer: TimerController) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val retrying = timer.retrying
         if (retrying != null) {
@@ -210,7 +210,7 @@ private fun ScrambleBar(timer: TimerController) {
 }
 
 @Composable
-private fun TimeDisplay(timer: TimerController, decimals: Int, hideRunning: Boolean) {
+internal fun TimeDisplay(timer: TimerController, decimals: Int, hideRunning: Boolean) {
     val s = timer.state
     val flashing = timer.cueFlashUntil > System.nanoTime()
     val inspectionMs = when (s) {
@@ -264,7 +264,7 @@ private fun RunningPhase(timer: TimerController, decimals: Int, hideTimes: Boole
 }
 
 @Composable
-private fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<CompRound>, decimals: Int) {
+internal fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<CompRound>, decimals: Int) {
     var commenting by remember { mutableStateOf(false) }
     var editingSplits by remember { mutableStateOf(false) }
     val last = timer.lastSolve
@@ -320,7 +320,7 @@ private fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<C
 }
 
 @Composable
-private fun ScrambleImage(svg: String) {
+internal fun ScrambleImage(svg: String) {
     val density = LocalDensity.current
     val painter = remember(svg, density) { runCatching { loadSvgPainter(svg.byteInputStream(), density) }.getOrNull() }
     if (painter != null) {

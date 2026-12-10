@@ -14,12 +14,17 @@ import io.github.pdesous4.cubetrace.core.model.SolveSource
 import io.github.pdesous4.cubetrace.core.model.Split
 import io.github.pdesous4.cubetrace.core.model.SplitSource
 import io.github.pdesous4.cubetrace.core.model.newId
+import io.github.pdesous4.cubetrace.core.detect.DetectLabel
 import io.github.pdesous4.cubetrace.core.repo.CompRoundRepository
+import io.github.pdesous4.cubetrace.core.repo.DetectLabelRepository
 import io.github.pdesous4.cubetrace.core.repo.DeletedSession
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.core.repo.SessionRepository
 import io.github.pdesous4.cubetrace.core.repo.SettingsRepository
 import io.github.pdesous4.cubetrace.core.repo.SolveRepository
+import io.github.pdesous4.cubetrace.core.repo.TrainerRepository
+import io.github.pdesous4.cubetrace.core.train.CaseStatus
+import io.github.pdesous4.cubetrace.core.train.TrainerCaseState
 import io.github.pdesous4.cubetrace.desktop.db.Comp_round
 import io.github.pdesous4.cubetrace.desktop.db.CubeTraceDatabase
 import kotlinx.coroutines.CoroutineDispatcher
@@ -141,7 +146,7 @@ class SqlSolveRepository(
             id = s.id, sessionId = sessionId, timeMs = s.timeMs, penalty = s.penalty.name,
             scramble = s.scramble, event = s.event, mode = s.mode.name, roundId = s.roundId,
             cubeId = s.cubeId, comment = s.comment, solvedAt = s.solvedAt, retryOf = s.retryOf,
-            source = s.source.name, importKey = null, now = now,
+            source = s.source.name, importKey = null, trainingCase = s.trainingCase, now = now,
         )
         for (split in s.splits) {
             splits.insert(newId(), s.id, split.phase, split.offsetMs, split.source.name, if (split.edited) 1 else 0, now)
@@ -272,6 +277,7 @@ private fun SolveRow.toModel(splits: List<Split>) = Solve(
     source = SolveSource.valueOf(source),
     mode = SolveMode.valueOf(mode),
     roundId = round_id,
+    trainingCase = training_case,
 )
 
 private fun sessionInfo(id: String, name: String, event: String, sortOrder: Long, category: String, phases: String) =
@@ -284,4 +290,56 @@ private fun Comp_round.toModel() = CompRound(id, session_id, event, started_at, 
 /** Runs a write on [this] dispatcher and discards SQLDelight's row count. */
 private suspend inline fun CoroutineDispatcher.exec(crossinline block: () -> Any?) {
     withContext(this) { block() }
+}
+
+class SqlTrainerRepository(
+    private val db: CubeTraceDatabase,
+    private val clock: Clock = System::currentTimeMillis,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : TrainerRepository {
+    private val q = db.trainerCaseQueries
+
+    override fun observeAll(): Flow<Map<String, TrainerCaseState>> =
+        q.selectAll(::trainerState).asFlow().mapToList(io).map { list -> list.associateBy { it.caseKey } }
+
+    override suspend fun all(): List<TrainerCaseState> = withContext(io) { q.selectAll(::trainerState).executeAsList() }
+
+    override suspend fun setStatus(caseKey: String, status: CaseStatus) = io.exec { q.upsertStatus(caseKey, status.name, clock()) }
+
+    override suspend fun setAlg(caseKey: String, alg: String?) = io.exec { q.upsertAlg(caseKey, alg?.trim()?.ifEmpty { null }, clock()) }
+
+    override suspend fun putAll(states: List<TrainerCaseState>) = withContext(io) {
+        val now = clock()
+        db.transaction {
+            for (s in states) {
+                q.upsertStatus(s.caseKey, s.status.name, now)
+                q.upsertAlg(s.caseKey, s.alg, now)
+            }
+        }
+    }
+}
+
+private fun trainerState(caseKey: String, status: String, alg: String?) =
+    TrainerCaseState(caseKey, runCatching { CaseStatus.valueOf(status) }.getOrDefault(CaseStatus.NOT_LEARNED), alg)
+
+class SqlDetectLabelRepository(
+    private val db: CubeTraceDatabase,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : DetectLabelRepository {
+    private val q = db.detectLabelQueries
+
+    override suspend fun add(label: DetectLabel) = io.exec {
+        with(label) {
+            q.insert(id, sessionId, kind.name, suggested, confidence, candidates, reason, chosen, detectorVersion.toLong(), createdAt, createdAt)
+        }
+    }
+
+    override suspend fun all(): List<DetectLabel> = withContext(io) {
+        q.selectAll { id, sessionId, kind, suggested, confidence, candidates, reason, chosen, version, createdAt ->
+            DetectLabel(
+                id, sessionId, runCatching { DetectLabel.Kind.valueOf(kind) }.getOrDefault(DetectLabel.Kind.UNSURE),
+                suggested, confidence, candidates, reason, chosen, version.toInt(), createdAt,
+            )
+        }.executeAsList()
+    }
 }

@@ -3,9 +3,12 @@ package io.github.pdesous4.cubetrace.core.repo
 import io.github.pdesous4.cubetrace.core.model.AppSettings
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.CompRound
+import io.github.pdesous4.cubetrace.core.detect.DetectLabel
 import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.Split
+import io.github.pdesous4.cubetrace.core.train.CaseStatus
+import io.github.pdesous4.cubetrace.core.train.TrainerCaseState
 import kotlinx.coroutines.flow.Flow
 
 /*
@@ -132,4 +135,27 @@ interface SettingsRepository {
     suspend fun get(): AppSettings
 
     suspend fun update(transform: (AppSettings) -> AppSettings)
+}
+
+/** Auto-detect suggestions and what the user kept, as training labels (plan §5.14). */
+interface DetectLabelRepository {
+    suspend fun add(label: DetectLabel)
+
+    suspend fun all(): List<DetectLabel>
+}
+
+/** Trainer state per case (plan §5.15). Cases without a row are not learned, with the default alg. */
+interface TrainerRepository {
+    /** Every stored case state, by case key. */
+    fun observeAll(): Flow<Map<String, TrainerCaseState>>
+
+    suspend fun all(): List<TrainerCaseState>
+
+    suspend fun setStatus(caseKey: String, status: CaseStatus)
+
+    /** The chosen alg; null goes back to the default. */
+    suspend fun setAlg(caseKey: String, alg: String?)
+
+    /** Restores states from a backup or export, in one transaction (each replaces the stored one). */
+    suspend fun putAll(states: List<TrainerCaseState>)
 }

@@ -1,7 +1,11 @@
 package io.github.pdesous4.cubetrace.desktop.data
 
+import io.github.pdesous4.cubetrace.core.detect.DetectLabel
+import io.github.pdesous4.cubetrace.core.detect.Detection
 import io.github.pdesous4.cubetrace.core.export.exportCsv
 import io.github.pdesous4.cubetrace.core.export.exportJson
+import io.github.pdesous4.cubetrace.core.export.trainerCasesInExport
+import io.github.pdesous4.cubetrace.core.train.TrainerCaseState
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.Phases
 import io.github.pdesous4.cubetrace.core.model.Session
@@ -29,8 +33,11 @@ sealed interface ImportTarget {
     data class Existing(val sessionId: String) : ImportTarget
 }
 
-/** What one import did: solves [added], and existing solves that got their missing splits ([splitsAdded]). */
-data class ImportResult(val added: Int, val splitsAdded: Int)
+/**
+ * What one import did: solves [added], and existing solves that got their missing splits ([splitsAdded]).
+ * [sessionId] is the session they went into; null when there was nothing to import (no session created).
+ */
+data class ImportResult(val added: Int, val splitsAdded: Int, val sessionId: String? = null)
 
 /** Reading files, importing into sessions, exporting and backups. File I/O runs on [Dispatchers.IO]. */
 class ImportExport(private val container: AppContainer, private val clock: () -> Long = System::currentTimeMillis) {
@@ -38,6 +45,20 @@ class ImportExport(private val container: AppContainer, private val clock: () ->
     /** Parses a timer export. Throws [io.github.pdesous4.cubetrace.core.parse.ImportException] with a readable message. */
     suspend fun read(file: Path): List<Session> = withContext(Dispatchers.IO) {
         importText(Files.readString(file), file.fileName.toString())
+    }
+
+    /** Trainer case states in a CubeTrace JSON export; empty for any other file. */
+    suspend fun readTrainerCases(file: Path): List<TrainerCaseState> = withContext(Dispatchers.IO) {
+        runCatching { trainerCasesInExport(Files.readString(file)) }.getOrDefault(emptyList())
+    }
+
+    /** Restores [states] for cases the user has no state for yet (their own progress wins). Returns how many. */
+    suspend fun restoreTrainerCases(states: List<TrainerCaseState>): Int {
+        if (states.isEmpty()) return 0
+        val have = container.trainer.all().map { it.caseKey }.toSet()
+        val missing = states.filter { it.caseKey !in have }
+        container.trainer.putAll(missing)
+        return missing.size
     }
 
     /** The user's sessions of [event] with their solves: auto-detect's references. */
@@ -82,7 +103,12 @@ class ImportExport(private val container: AppContainer, private val clock: () ->
             plan.rounds.map { it.copy(event = it.event ?: session.event) },
         )
         if (plan.addSplits.isNotEmpty()) container.solves.setSplits(plan.addSplits.mapValues { named(it.value) })
-        return ImportResult(plan.toAdd.size, plan.addSplits.size)
+        return ImportResult(plan.toAdd.size, plan.addSplits.size, session.id)
+    }
+
+    /** Stores what auto-detect suggested for an imported session and the category the user kept (plan §5.14). */
+    suspend fun recordDetection(sessionId: String, detection: Detection, chosen: String) {
+        container.detectLabels.add(DetectLabel.of(sessionId, detection, chosen, clock()))
     }
 
     /** Every session with its solves and comp rounds, as CubeTrace JSON. */
@@ -92,7 +118,8 @@ class ImportExport(private val container: AppContainer, private val clock: () ->
             Session(s.id, s.name, s.event, solves = container.solves.observeSession(s.id).first(), category = s.category, phases = s.phases)
         }
         val rounds = infos.associate { it.id to container.rounds.observeSession(it.id).first() }
-        return withContext(Dispatchers.Default) { exportJson(sessions, rounds, clock()) }
+        val trainerCases = container.trainer.all()
+        return withContext(Dispatchers.Default) { exportJson(sessions, rounds, clock(), trainerCases) }
     }
 
     suspend fun exportSessionCsv(sessionId: String): String =

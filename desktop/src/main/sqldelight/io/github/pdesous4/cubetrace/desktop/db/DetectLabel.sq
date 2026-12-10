@@ -1,0 +1,26 @@
+-- Auto-detect labels (plan §5.14). Added in 6.sqm.
+-- kind: DETECTED / TIE / UNSURE. suggested: the category, "a|b" for a tie, NULL when unsure.
+-- candidates: ranked probabilities as "cat=0.620;cat=0.300". chosen: the category the user kept.
+
+CREATE TABLE detect_label (
+    id TEXT NOT NULL PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    suggested TEXT,
+    confidence REAL,
+    candidates TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    chosen TEXT NOT NULL,
+    detector_version INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+insert:
+INSERT INTO detect_label (id, session_id, kind, suggested, confidence, candidates, reason, chosen, detector_version, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAll:
+SELECT id, session_id, kind, suggested, confidence, candidates, reason, chosen, detector_version, created_at
+FROM detect_label WHERE deleted_at IS NULL ORDER BY created_at;

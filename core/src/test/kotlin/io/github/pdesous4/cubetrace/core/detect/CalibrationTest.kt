@@ -1,42 +1,27 @@
 package io.github.pdesous4.cubetrace.core.detect
 
-import io.github.pdesous4.cubetrace.core.cube.Cube3
-import io.github.pdesous4.cubetrace.core.cube.Face
 import io.github.pdesous4.cubetrace.core.cube.ScrambleKind
 import io.github.pdesous4.cubetrace.core.cube.classifyScramble
-import io.github.pdesous4.cubetrace.core.cube.parseAlg
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.Session
 import io.github.pdesous4.cubetrace.core.model.Solve
+import io.github.pdesous4.cubetrace.core.train.TrainingScrambler
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class CalibrationTest {
-    @Test fun `every last layer algorithm keeps F2L solved`() {
-        for (alg in LastLayerScrambles.ALGS) {
-            val cube = Cube3.SOLVED.apply(parseAlg(alg))
-            assertTrue(cube.f2lSolved(Face.D), alg)
-            assertTrue(!cube.isSolved, "$alg does something")
-        }
-    }
-
-    @Test fun `generated scrambles are last layer scrambles the detector recognises`() {
-        val random = Random(7)
-        val scrambles = List(200) { LastLayerScrambles.generate(random) }
-        assertTrue(scrambles.all { classifyScramble(it) == ScrambleKind.LAST_LAYER })
-        assertTrue(scrambles.distinct().size > 150, "varied")
-        assertTrue(scrambles.all { it.split(" ").size <= 32 }, "short enough to apply by hand")
-    }
-
-    @Test fun `simplify merges and cancels turns of the same face`() {
-        fun s(alg: String) = LastLayerScrambles.simplify(parseAlg(alg)).joinToString(" ")
-        assertEquals("U2 R", s("U U R"))
-        assertEquals("R", s("U U' R"))
-        assertEquals("U'", s("U2 U"))
-        assertEquals("", s("R U U' R'"))
+    @Test fun `OLL and LL calibration scrambles are last layer scrambles the detector recognises`() {
+        // Calibration records OLL/LL into 3x3 sessions of that category, which get these scrambles.
+        val scrambler = TrainingScrambler(Random(7))
+        val scrambles = List(40) { scrambler.forCategory("ll")!!.scramble }
+        // A random last layer is occasionally already oriented (an OLL skip): PLL practice.
+        val kinds = scrambles.map { classifyScramble(it) }
+        assertTrue(kinds.all { it == ScrambleKind.LAST_LAYER || it == ScrambleKind.PLL }, "$kinds")
+        assertTrue(kinds.count { it == ScrambleKind.LAST_LAYER } >= 35)
+        assertTrue(scrambles.distinct().size == scrambles.size, "varied")
     }
 
     @Test fun `remaining solves count up to the detector's thresholds`() {
@@ -47,7 +32,5 @@ class CalibrationTest {
         assertEquals(20, Calibration.remaining(Categories.FULL, counts.getValue(Categories.FULL)))
         assertEquals(0, Calibration.remaining("cross", counts.getValue("cross")))
         assertEquals(25, Calibration.remaining("oll", counts.getValue("oll")))
-        assertTrue(Calibration.usesLastLayerScrambles("ll"))
-        assertTrue(!Calibration.usesLastLayerScrambles(Categories.CROSS_F2L))
     }
 }

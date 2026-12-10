@@ -11,6 +11,8 @@ import io.github.pdesous4.cubetrace.core.model.SolveSource
 import io.github.pdesous4.cubetrace.core.model.Split
 import io.github.pdesous4.cubetrace.core.model.SplitSource
 import io.github.pdesous4.cubetrace.core.time.formatSolve
+import io.github.pdesous4.cubetrace.core.train.CaseStatus
+import io.github.pdesous4.cubetrace.core.train.TrainerCaseState
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -41,7 +43,12 @@ data class ExportFile(
     @EncodeDefault val version: Int = EXPORT_VERSION,
     val exportedAt: Long,
     val sessions: List<ExportSession>,
+    /** Trainer status and chosen alg per case (plan §5.15); absent in older files. */
+    val trainerCases: List<ExportTrainerCase> = emptyList(),
 )
+
+@Serializable
+data class ExportTrainerCase(val caseKey: String, val status: CaseStatus = CaseStatus.NOT_LEARNED, val alg: String? = null)
 
 @Serializable
 data class ExportSession(
@@ -74,6 +81,7 @@ data class ExportSolve(
     val roundId: String? = null,
     val source: SolveSource = SolveSource.TIMER,
     val splits: List<ExportSplit> = emptyList(),
+    val trainingCase: String? = null,
 )
 
 @Serializable
@@ -82,9 +90,15 @@ data class ExportSplit(val phase: String, val offsetMs: Long, val source: SplitS
 private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = false }
 
 /** Writes [sessions] (with their comp [rounds] by session id) as CubeTrace JSON. */
-fun exportJson(sessions: List<Session>, rounds: Map<String, List<CompRound>> = emptyMap(), exportedAt: Long): String {
+fun exportJson(
+    sessions: List<Session>,
+    rounds: Map<String, List<CompRound>> = emptyMap(),
+    exportedAt: Long,
+    trainerCases: List<TrainerCaseState> = emptyList(),
+): String {
     val file = ExportFile(
         exportedAt = exportedAt,
+        trainerCases = trainerCases.map { ExportTrainerCase(it.caseKey, it.status, it.alg) },
         sessions = sessions.map { s ->
             ExportSession(
                 id = s.id, name = s.name, event = s.event,
@@ -114,9 +128,20 @@ fun parseCubeTrace(root: JsonElement): List<Session> {
     }
 }
 
+/** The trainer state in a CubeTrace JSON export; empty for files written before trainers. */
+fun parseCubeTraceTrainerCases(root: JsonElement): List<TrainerCaseState> =
+    json.decodeFromJsonElement(ExportFile.serializer(), root).trainerCases.map { TrainerCaseState(it.caseKey, it.status, it.alg) }
+
+/** The trainer state in [text] if it is a CubeTrace JSON export, else (or if unreadable) empty. */
+fun trainerCasesInExport(text: String): List<TrainerCaseState> = runCatching {
+    val root = json.parseToJsonElement(text)
+    if (looksLikeCubeTrace(root)) parseCubeTraceTrainerCases(root) else emptyList()
+}.getOrDefault(emptyList())
+
 private fun Solve.toExport() = ExportSolve(
     id, timeMs, penalty, solvedAt, scramble, comment, event, cubeId, retryOf, mode, roundId, source,
     splits.map { ExportSplit(it.phase, it.offsetMs, it.source, it.edited) },
+    trainingCase,
 )
 
 private fun ExportSolve.toSolve() = Solve(
@@ -124,6 +149,7 @@ private fun ExportSolve.toSolve() = Solve(
     event = event, cubeId = cubeId, retryOf = retryOf.takeIf { mode == SolveMode.PRACTICE }, mode = mode,
     roundId = roundId.takeIf { mode == SolveMode.COMP }, source = source,
     splits = splits.map { Split(it.phase, it.offsetMs, it.source, it.edited) },
+    trainingCase = trainingCase,
 )
 
 // ---- CSV ----

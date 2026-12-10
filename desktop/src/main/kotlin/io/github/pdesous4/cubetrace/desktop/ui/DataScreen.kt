@@ -91,6 +91,7 @@ fun DataScreen(state: AppState) {
             error = null; message = null; draft.clear(); draft.fileName = file.fileName.toString()
             try {
                 state.data.read(file).forEach { s -> found += FoundSession(s, defaultTarget(s, sessions)) }
+                draft.trainerCases = state.data.readTrainerCases(file)
             } catch (e: ImportException) {
                 error = e.message
             } catch (e: IOException) {
@@ -113,12 +114,19 @@ fun DataScreen(state: AppState) {
                 for (f in chosen) {
                     val plan = state.data.plan(f.session, f.target)
                     val result = state.data.import(f.session, f.target)
+                    // Auto-detect's suggestion and the category kept become a label for a future classifier.
+                    val target = f.target
+                    val detection = f.detection
+                    if (draft.autoDetect && f.detectable && target is ImportTarget.New && detection != null && result.sessionId != null) {
+                        state.data.recordDetection(result.sessionId, detection, target.category)
+                    }
                     added += result.added
                     withSplits += result.splitsAdded
                     skipped += plan.duplicates
                     done++
                 }
-                message = "Imported $added solves into $done session${if (done == 1) "" else "s"}" +
+                state.data.restoreTrainerCases(draft.trainerCases)
+                message ="Imported $added solves into $done session${if (done == 1) "" else "s"}" +
                     (if (skipped > 0) ", skipped $skipped already there" else "") +
                     (if (withSplits > 0) ", added splits to $withSplits existing solve${if (withSplits == 1) "" else "s"}." else ".")
                 draft.clear()

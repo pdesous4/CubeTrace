@@ -1,0 +1,12 @@
+-- v4 -> v5: trainers (plan §5.15). The case a training solve practised, and per-case trainer
+-- state (learning status, chosen alg).
+ALTER TABLE solve ADD COLUMN training_case TEXT;
+
+CREATE TABLE trainer_case (
+    case_key TEXT NOT NULL PRIMARY KEY,
+    status TEXT NOT NULL,
+    alg TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);

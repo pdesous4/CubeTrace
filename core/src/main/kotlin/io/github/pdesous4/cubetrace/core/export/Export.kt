@@ -3,6 +3,7 @@ package io.github.pdesous4.cubetrace.core.export
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.CompRound
 import io.github.pdesous4.cubetrace.core.model.Penalty
+import io.github.pdesous4.cubetrace.core.model.Phases
 import io.github.pdesous4.cubetrace.core.model.Session
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.SolveMode
@@ -51,6 +52,8 @@ data class ExportSession(
     val category: String? = null,
     val rounds: List<ExportRound> = emptyList(),
     val solves: List<ExportSolve>,
+    /** Phases the session's solves are split into; absent means none. */
+    val phases: List<String> = emptyList(),
 )
 
 @Serializable
@@ -88,6 +91,7 @@ fun exportJson(sessions: List<Session>, rounds: Map<String, List<CompRound>> = e
                 category = s.category.takeIf { it != Categories.FULL },
                 rounds = rounds[s.id].orEmpty().map { ExportRound(it.id, it.startedAt, it.completedAt, it.abandonedAt) },
                 solves = s.solves.map { it.toExport() },
+                phases = s.phases,
             )
         },
     )
@@ -105,6 +109,7 @@ fun parseCubeTrace(root: JsonElement): List<Session> {
             id = s.id, name = s.name, event = s.event, source = "CubeTrace", solves = s.solves.map { it.toSolve() },
             category = Categories.normalize(s.category),
             rounds = s.rounds.map { CompRound(it.id, s.id, s.event, it.startedAt, it.completedAt, it.abandonedAt) },
+            phases = Phases.normalize(s.phases),
         )
     }
 }

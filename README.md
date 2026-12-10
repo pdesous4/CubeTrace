@@ -22,11 +22,12 @@ computer.
 - Practice and comp modes: comp has forced inspection, no retries, deletes only within the current round, and ao5 rounds
 - Stats: single, mo3, ao5/12/50/100/1000 (current and best) with WCA trimming and DNF rules, PB history
 - Progress chart drawn by hand on Compose Canvas: singles, ao12 and ao100, outlier clipping, crosshair tooltip
+- Phase splits: CFOP, Roux, ZZ, BLD or your own phases; tap the stop key at each phase change. Per-phase stats and chart, a timeline editor to fix or add splits, and csTimer multi-phase splits on import
 - Solves table with search, penalty filter, sorting, editing and "retry this scramble"
 - Import from csTimer (export file or CSV), Twisty Timer and generic CSV, with a preview and duplicate skipping
 - Export to JSON (lossless, comp rounds included) and CSV; automatic daily backups; deleted sessions can be restored
 
-**Planned:** histogram and session comparison, phase splits (manual, audio cues, smart cubes).
+**Planned:** histogram and session comparison, audio-cue and smart cube splits.
 
 ## Tech
 

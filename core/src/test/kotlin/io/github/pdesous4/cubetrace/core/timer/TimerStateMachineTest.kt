@@ -125,4 +125,45 @@ class TimerStateMachineTest {
         t.press(5_000.ms); t.release(5_100.ms)
         assertEquals(TimerState.Inspecting(0), t.state)
     }
+
+    @Test fun `with phases, presses record splits until the last one stops the timer`() {
+        val t = TimerStateMachine(TimerConfig(armDelayMs = 0, splitCount = 3))
+        t.press(0); t.release(0)
+        assertEquals(listOf<TimerEffect>(TimerEffect.Split(0, 2_000)), t.press(2_000.ms))
+        t.release(2_050.ms)
+        assertEquals(listOf<TimerEffect>(TimerEffect.Split(1, 9_000)), t.press(9_000.ms))
+        assertEquals(listOf<TimerEffect>(TimerEffect.Split(2, 12_000)), t.press(12_000.ms))
+        assertIs<TimerState.Running>(t.state)
+        assertEquals(12_500L, t.elapsedMs(12_500.ms), "the clock keeps running through splits")
+        assertEquals(
+            listOf<TimerEffect>(Finished(TimerResult(13_000, Penalty.OK, listOf(2_000, 9_000, 12_000)))),
+            t.press(13_000.ms),
+        )
+    }
+
+    @Test fun `a bouncing key can't record two splits, but a quick double tap for a skipped phase can`() {
+        val t = TimerStateMachine(TimerConfig(armDelayMs = 0, splitCount = 2))
+        t.press(0); t.release(0)
+        t.press(3_000.ms)
+        assertEquals(emptyList(), t.press(3_020.ms), "bounce 20 ms later")
+        assertEquals(listOf<TimerEffect>(TimerEffect.Split(1, 3_150)), t.press(3_150.ms), "a deliberate second tap")
+        assertEquals(emptyList(), t.press(3_200.ms), "bounce after the second split too")
+        val done = t.press(5_000.ms).single()
+        assertEquals(listOf(3_000L, 3_150L), (done as Finished).result.splitsMs)
+    }
+
+    @Test fun `the stop press needs no lockout without phases`() {
+        val t = TimerStateMachine(TimerConfig(armDelayMs = 0))
+        t.press(0); t.release(0)
+        assertEquals(listOf<TimerEffect>(Finished(TimerResult(30, Penalty.OK))), t.press(30.ms))
+    }
+
+    @Test fun `splits keep the inspection penalty`() {
+        val t = TimerStateMachine(TimerConfig(armDelayMs = 0, inspection = true, splitCount = 1))
+        t.press(0); t.release(0) // inspection starts
+        t.press(16_000.ms); t.release(16_000.ms) // starts the solve after 16 s: +2
+        t.press(20_000.ms)
+        val done = t.press(25_000.ms).single() as Finished
+        assertEquals(TimerResult(9_000, Penalty.PLUS2, listOf(4_000)), done.result)
+    }
 }

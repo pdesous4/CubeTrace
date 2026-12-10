@@ -1,0 +1,2 @@
+-- v3 -> v4: phase splits. A session's phases as a JSON array of names; '' = no splits.
+ALTER TABLE session ADD COLUMN phases TEXT NOT NULL DEFAULT '';

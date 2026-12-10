@@ -9,22 +9,24 @@ CREATE TABLE session (
     updated_at INTEGER NOT NULL,
     deleted_at INTEGER,
     -- "full" or a training category (built-in key or custom name). Added in 1.sqm.
-    category TEXT NOT NULL DEFAULT 'full'
+    category TEXT NOT NULL DEFAULT 'full',
+    -- Phase names as a JSON array, '' = no splits. Added in 3.sqm.
+    phases TEXT NOT NULL DEFAULT ''
 );
 
 selectAll:
-SELECT id, name, event, sort_order, category FROM session
+SELECT id, name, event, sort_order, category, phases FROM session
 WHERE deleted_at IS NULL
 ORDER BY sort_order, created_at;
 
 -- Soft-deleted sessions, most recently deleted first (for restoring).
 selectDeleted:
-SELECT id, name, event, sort_order, category, deleted_at FROM session
+SELECT id, name, event, sort_order, category, phases, deleted_at FROM session
 WHERE deleted_at IS NOT NULL
 ORDER BY deleted_at DESC;
 
 selectById:
-SELECT id, name, event, sort_order, category FROM session
+SELECT id, name, event, sort_order, category, phases FROM session
 WHERE id = ? AND deleted_at IS NULL;
 
 -- New sessions go on top of the list (newest first), so they take a sort order below every other.
@@ -32,8 +34,8 @@ topSortOrder:
 SELECT COALESCE(MIN(sort_order), 1) - 1 FROM session WHERE deleted_at IS NULL;
 
 insert:
-INSERT INTO session (id, name, event, category, sort_order, created_at, updated_at)
-VALUES (:id, :name, :event, :category, :sortOrder, :now, :now);
+INSERT INTO session (id, name, event, category, phases, sort_order, created_at, updated_at)
+VALUES (:id, :name, :event, :category, :phases, :sortOrder, :now, :now);
 
 rename:
 UPDATE session SET name = :name, updated_at = :now WHERE id = :id;
@@ -52,3 +54,6 @@ UPDATE session SET deleted_at = :now, updated_at = :now WHERE id = :id;
 
 restore:
 UPDATE session SET deleted_at = NULL, updated_at = :now WHERE id = :id;
+
+setPhases:
+UPDATE session SET phases = :phases, updated_at = :now WHERE id = :id;

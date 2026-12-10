@@ -206,6 +206,32 @@ class SqlRepositoriesTest {
         assertEquals(ThemeMode.SYSTEM, settings.get().theme)
     }
 
+    @Test fun `session phases are stored, changed and cleared`() = runBlocking {
+        val s = sessions.create("Main", "333", phases = listOf("Cross", "F2L", "OLL", "PLL"))
+        assertEquals(listOf("Cross", "F2L", "OLL", "PLL"), sessions.get(s.id)?.phases)
+        sessions.setPhases(s.id, listOf("Memo", " Execution "))
+        assertEquals(listOf("Memo", "Execution"), sessions.observeAll().first().single().phases)
+        sessions.setPhases(s.id, emptyList())
+        assertEquals(emptyList(), sessions.get(s.id)?.phases)
+        assertEquals(emptyList(), sessions.create("Plain", "333").phases)
+    }
+
+    @Test fun `replacing splits soft-deletes the old ones`() = runBlocking {
+        val s = sessions.create("Main", "333")
+        solves.add(s.id, Solve(10_000, id = "a", splits = listOf(Split("Cross", 2_000), Split("F2L", 7_000))))
+        solves.add(s.id, Solve(11_000, id = "b"))
+
+        solves.setSplits(mapOf("a" to listOf(Split("F2L", 6_500, edited = true), Split("Cross", 1_900, edited = true)), "b" to listOf(Split("Cross", 3_000))))
+        val (a, b) = solves.observeSession(s.id).first()
+        assertEquals(listOf(1_900L, 6_500L), a.splits.map { it.offsetMs })
+        assertTrue(a.splits.all { it.edited })
+        assertEquals(listOf("Cross"), b.splits.map { it.phase })
+        assertEquals(2, db.splitQueries.selectBySolve("a").executeAsList().size, "only the 2 new rows are live")
+
+        solves.setSplits(mapOf("a" to emptyList()))
+        assertTrue(solves.get("a")!!.splits.isEmpty())
+    }
+
     @Test fun `foreign keys are enforced`() {
         assertFailsWith<Exception> {
             runBlocking { solves.add("no-such-session", Solve(1_000)) }

@@ -1,4 +1,4 @@
--- Phase boundaries inside a solve. source: MANUAL / AUDIO / SMART_CUBE.
+-- Phase boundaries inside a solve: split i ends phase i, offset_ms from the start. source: MANUAL / AUDIO / SMART_CUBE.
 
 CREATE TABLE split (
     id TEXT NOT NULL PRIMARY KEY,
@@ -34,3 +34,6 @@ ORDER BY offset_ms;
 insert:
 INSERT INTO split (id, solve_id, phase, offset_ms, source, edited, created_at, updated_at)
 VALUES (:id, :solveId, :phase, :offsetMs, :source, :edited, :now, :now);
+
+softDeleteBySolve:
+UPDATE split SET deleted_at = :now, updated_at = :now WHERE solve_id = :solveId AND deleted_at IS NULL;

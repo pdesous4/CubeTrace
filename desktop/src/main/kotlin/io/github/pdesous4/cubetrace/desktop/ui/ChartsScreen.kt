@@ -50,6 +50,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.pdesous4.cubetrace.core.model.Solve
+import io.github.pdesous4.cubetrace.core.stats.PhaseSummary
 import io.github.pdesous4.cubetrace.core.stats.niceTicks
 import io.github.pdesous4.cubetrace.core.stats.outlierCeiling
 import io.github.pdesous4.cubetrace.core.time.formatSolve
@@ -64,7 +65,9 @@ private val RANGES = listOf(100 to "100", 500 to "500", 1000 to "1000", Int.MAX_
 fun ChartsScreen(state: AppState) {
     val settings by state.settings.collectAsState()
     val stats by state.stats.collectAsState()
+    val phaseStats by state.phaseStats.collectAsState()
     var range by remember { mutableStateOf(Int.MAX_VALUE) }
+    var showPhases by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         ScreenTitle("Progress", settings.currentMode, state.statsView.collectAsState().value?.subtitle)
@@ -74,7 +77,16 @@ fun ChartsScreen(state: AppState) {
             else EmptyState(state, settings.currentMode)
             return@Column
         }
+        val phases = phaseStats?.takeIf { it.count >= 3 }
+        val phasesShown = showPhases && phases != null
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            if (phases != null) {
+                SingleChoiceSegmentedButtonRow {
+                    listOf(false to "Times", true to "Phases").forEachIndexed { i, (v, label) ->
+                        SegmentedButton(selected = phasesShown == v, onClick = { showPhases = v }, shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {}) { Text(label) }
+                    }
+                }
+            }
             Text("Last", color = MaterialTheme.colorScheme.onSurfaceVariant)
             SingleChoiceSegmentedButtonRow {
                 RANGES.forEachIndexed { i, (n, label) ->
@@ -82,7 +94,16 @@ fun ChartsScreen(state: AppState) {
                 }
             }
             Spacer(Modifier.weight(1f))
-            Legend()
+            if (phasesShown) PhaseLegend(phases!!.phases, phaseWindow(phases)) else Legend()
+        }
+        if (phasesShown) {
+            val p = phases!!
+            PhaseChart(p, s.solves, start = if (range >= p.count) 0 else p.count - range, decimals = settings.decimals, modifier = Modifier.weight(1f).fillMaxWidth())
+            Text(
+                "Each line is a phase's rolling ao${phaseWindow(p)} over solves with splits (range counts those solves). Hover or use ←/→ to inspect one.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@Column
         }
         val n = s.summary.count
         val start = if (range >= n) 0 else n - range
@@ -252,6 +273,142 @@ fun ProgressChart(
                     add(Triple("Single  ${formatSolve(solve.timeMs, solve.penalty, decimals)}", colors.single, false))
                     ao12[h]?.let { add(Triple("ao12  ${formatTime(it, decimals)}", colors.series1, false)) }
                     ao100[h]?.let { add(Triple("ao100  ${formatTime(it, decimals)}", colors.series2, false)) }
+                }
+                val texts = lines.map { (t, _, bold) ->
+                    measurer.measure(t, TextStyle(color = scheme.onSurface, fontSize = 13.sp, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, fontFamily = if (bold) FontFamily.Default else FontFamily.Monospace))
+                }
+                val pad = 10.dp.toPx()
+                val swatch = 14.dp.toPx()
+                val w = texts.maxOf { it.size.width } + pad * 2 + swatch
+                val lineH = texts.maxOf { it.size.height }.toFloat()
+                val boxH = lineH * texts.size + pad * 2
+                val bx = if (x + 16.dp.toPx() + w < right) x + 16.dp.toPx() else x - 16.dp.toPx() - w
+                val by = top + 8.dp.toPx()
+                drawRoundRect(scheme.surfaceContainerHigh, Offset(bx, by), Size(w, boxH), CornerRadius(8.dp.toPx()))
+                drawRoundRect(scheme.outlineVariant, Offset(bx, by), Size(w, boxH), CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx()))
+                texts.forEachIndexed { k, text ->
+                    val ty = by + pad + k * lineH
+                    lines[k].second?.let { c -> drawCircle(c, radius = 4.dp.toPx(), center = Offset(bx + pad + 4.dp.toPx(), ty + lineH / 2)) }
+                    drawText(text, topLeft = Offset(bx + pad + swatch, ty))
+                }
+            }
+        }
+    }
+}
+
+/** The rolling window of the phase chart: ao12, or ao5 while there are fewer than 12 split solves. */
+private fun phaseWindow(p: PhaseSummary): Int = if (p.count >= 12) 12 else 5
+
+@Composable
+private fun PhaseLegend(phases: List<String>, window: Int) {
+    val c = LocalChartColors.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("ao$window of", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        phases.forEachIndexed { i, name ->
+            LegendItem(name) { drawLine(c.phase(i), Offset(0f, center.y), Offset(size.width, center.y), 2.dp.toPx(), StrokeCap.Round) }
+        }
+    }
+}
+
+/**
+ * One line per phase: its rolling average over the split solves [start] until the end (x = split
+ * solve number). One y-axis, all phases in seconds; a crosshair tooltip names each phase's value.
+ */
+@Composable
+private fun PhaseChart(p: PhaseSummary, solves: List<Solve>, start: Int, decimals: Int, modifier: Modifier = Modifier) {
+    val colors = LocalChartColors.current
+    val scheme = MaterialTheme.colorScheme
+    val measurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(color = scheme.onSurfaceVariant, fontSize = 12.sp)
+    var hover by remember { mutableStateOf<Int?>(null) }
+    val focus = remember { FocusRequester() }
+    val window = phaseWindow(p)
+    val series = remember(p, window) { p.rolling(window) }
+    val end = p.count
+
+    val yTicks = remember(series, start) {
+        val visible = series.flatMap { it.subList(start, end) }.filterNotNull().filter { it.isFinite() }
+        niceTicks(0.0, visible.maxOrNull() ?: 1_000.0, 5)
+    }
+    val xTicks = remember(start, end) {
+        niceTicks((start + 1).toDouble(), end.toDouble(), 6).let { t -> if (t.step < 1) t.copy(step = 1.0) else t }
+    }
+
+    Box(
+        modifier.focusRequester(focus).focusable().onKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+            val step = when (e.key) {
+                Key.DirectionLeft -> -1
+                Key.DirectionRight -> 1
+                Key.PageUp -> -10
+                Key.PageDown -> 10
+                else -> return@onKeyEvent false
+            }
+            hover = ((hover ?: (end - 1)) + step).coerceIn(start, end - 1)
+            true
+        },
+    ) {
+        Canvas(
+            Modifier.fillMaxSize().pointerInput(start, end) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        when (event.type) {
+                            PointerEventType.Exit -> hover = null
+                            PointerEventType.Press -> focus.requestFocus()
+                            else -> {
+                                val x = event.changes.first().position.x
+                                val left = 56.dp.toPx()
+                                val right = size.width - 16.dp.toPx()
+                                hover = if (x < left || x > right || end - start < 1) null
+                                else (start + ((x - left) / (right - left) * (end - 1 - start)).roundToInt()).coerceIn(start, end - 1)
+                            }
+                        }
+                    }
+                }
+            },
+        ) {
+            val left = 56.dp.toPx()
+            val right = size.width - 16.dp.toPx()
+            val top = 8.dp.toPx()
+            val bottom = size.height - 28.dp.toPx()
+            val count = end - start
+            fun xOf(i: Int) = if (count <= 1) (left + right) / 2 else left + (i - start).toFloat() / (count - 1) * (right - left)
+            fun yOf(v: Double) = (bottom - ((v.coerceIn(yTicks.min, yTicks.max) - yTicks.min) / (yTicks.max - yTicks.min)) * (bottom - top)).toFloat()
+
+            for (t in yTicks.values) {
+                val y = yOf(t)
+                drawLine(colors.grid, Offset(left, y), Offset(right, y), 1.dp.toPx())
+                val text = measurer.measure(formatAxisTime(t), labelStyle)
+                drawText(text, topLeft = Offset(left - 8.dp.toPx() - text.size.width, y - text.size.height / 2))
+            }
+            for (t in xTicks.values) {
+                val i = t.roundToInt() - 1
+                if (i < start || i >= end) continue
+                val text = measurer.measure(t.roundToInt().toString(), labelStyle)
+                drawText(text, topLeft = Offset((xOf(i) - text.size.width / 2).coerceIn(0f, size.width - text.size.width), bottom + 6.dp.toPx()))
+            }
+            series.forEachIndexed { k, line -> drawSeries(line, start, end, colors.phase(k), ::xOf, ::yOf) }
+
+            val h = hover
+            if (h != null && h in start until end) {
+                val x = xOf(h)
+                drawLine(scheme.onSurfaceVariant, Offset(x, top), Offset(x, bottom), 1.dp.toPx(), alpha = 0.6f)
+                series.forEachIndexed { k, line ->
+                    val v = line[h] ?: return@forEachIndexed
+                    val pt = Offset(x, yOf(v))
+                    drawCircle(scheme.background, radius = 6.dp.toPx(), center = pt)
+                    drawCircle(colors.phase(k), radius = 4.dp.toPx(), center = pt)
+                }
+                val solveIndex = p.solveIndices[h]
+                val solve = solves.getOrNull(solveIndex)
+                val lines = buildList {
+                    add(Triple("Solve #${solveIndex + 1}", null as Color?, true))
+                    add(Triple(formatDateTime(solve?.solvedAt), null, false))
+                    p.phases.forEachIndexed { k, name ->
+                        val avg = series[k][h]?.let { "ao$window ${formatTime(it, decimals)}" } ?: "ao$window —"
+                        add(Triple("$name  ${formatTime(p.durations[h][k], decimals)}  ·  $avg", colors.phase(k), false))
+                    }
                 }
                 val texts = lines.map { (t, _, bold) ->
                     measurer.measure(t, TextStyle(color = scheme.onSurface, fontSize = 13.sp, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, fontFamily = if (bold) FontFamily.Default else FontFamily.Monospace))

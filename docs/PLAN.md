@@ -1,6 +1,6 @@
 # CubeTrace: Project Plan
 
-> **Status:** Phases 0, 2, 3 (⭐ resume milestone), 4 and 4b done, Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
+> **Status:** Phases 0, 2, 3 (⭐ resume milestone), 4 and 4b done, Phase 5 manual splits and correction UI done (audio next), Phase 1 core port done; spikes deferred (2026-12-03). Nothing here is final. Open decisions are listed in [§12](#12-open-decisions).
 
 ---
 
@@ -87,7 +87,7 @@ native/ble-helper/   C# console app (Windows Bluetooth API) ⇄ JSON lines over 
 
 | Table | Key columns |
 |---|---|
-| `session` | `id` UUID, `name`, `event` (333, 222, …), `category` (`full` or a training category; added in `1.sqm`), `sort_order`, timestamps |
+| `session` | `id` UUID, `name`, `event` (333, 222, …), `category` (`full` or a training category; added in `1.sqm`), `phases` (JSON array of phase names, empty = no splits; added in `3.sqm`), `sort_order`, timestamps |
 | `solve` | `id` UUID, `session_id`, `time_ms` (raw, **without** penalty), `penalty` (OK / PLUS2 / DNF), `scramble`, `event`, `mode` (PRACTICE / COMP), `round_id?` (comp only), `cube_id?`, `comment?`, `solved_at` (epoch ms UTC), `retry_of?` (solve id, practice only), `source` (timer / import / smartcube), `import_key?` (dedupe), timestamps |
 | `comp_round` | `id` UUID, `session_id`, `event`, `started_at`, `completed_at?` (set when the 5th solve lands), `abandoned_at?`, timestamps. A round's solves are the `solve` rows with its `round_id`, in `solved_at` order |
 | `split` | `id`, `solve_id`, `phase` (cross / f2l / oll / pll / custom label), `offset_ms`, `source` (manual / audio / smartcube / camera), `edited` bool |
@@ -192,10 +192,10 @@ Style rules from the design notes:
 ### 5.9 Splits
 Every source writes the same `split` rows, so per-phase stats work no matter how splits were captured.
 
-1. **Manual:** tap a key at each phase change (the number of phases is configurable).
+1. **Manual:** each session picks its phases (a preset: CFOP, Roux, ZZ, BLD; or 2–8 custom names; stored in `session.phases`). With N phases the stop key records N-1 splits and the Nth press stops the timer (80 ms bounce lockout per split, so a PLL skip double tap still counts). Split i is the end of phase i (named after it); the last phase has no row. Per-phase stats match splits to phases by position and skip DNFs and solves whose split count doesn't fit. csTimer multi-phase exports (`[pen, total, splits newest first]`) import as splits; 4 phases are named CFOP.
 2. **Click/whistle trigger:** onset detection only, no ML.
 3. **Spoken keywords:** see the pipeline below.
-4. **Correction UI** after the solve: drag split markers on a waveform/timeline.
+4. **Correction UI** after the solve (timer screen and solve dialog): drag markers on a timeline, nudge with ←/→, or type the times; can add splits to a solve without them. Edited splits get `edited = true`.
 
 **Audio pipeline**
 ```
@@ -340,10 +340,11 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 - [ ] Later: store confirmed/corrected suggestions as labels; train a classifier once there are enough.
 
 ### Phase 5: Splits (MVP 6)
-- [ ] Manual splits; per-phase stats and chart.
+- [x] Manual splits (presets CFOP / Roux / ZZ / BLD or custom phases per session; the stop key splits); per-phase stats and chart; csTimer multi-phase splits on import (done 2026-12-09).
 - [ ] Click/whistle onset trigger.
 - [ ] Vosk + VAD keyword splits with look-back timestamps.
-- [ ] Calibration wizard; post-solve correction UI.
+- [x] Post-solve correction UI: timeline editor with draggable markers and typed times (done 2026-12-09).
+- [ ] Audio calibration wizard.
 
 ### Phase 6: v0.1 release
 - [ ] `packageMsi` via the Compose Gradle plugin; app icon.
@@ -451,7 +452,7 @@ CubeTrace/
 3. **Smart cube model:** none owned yet (2026-12-03). The model he buys decides the first protocol and Spike A.
 4. ~~Retry setting direction~~: retries excluded from stats by default (decided 2026-12-03).
 5. ~~Retry scope~~: last scramble and any old practice solve; never in comp mode (decided 2026-12-03).
-6. **Split phases:** fixed CFOP (cross/F2L/OLL/PLL), or user-defined phases (Roux, ZZ)?
+6. ~~Split phases~~: **presets plus custom phases per session** (decided 2026-12-09). Splits match phases by position.
 7. **Vosk model:** bundled vs downloaded on first use.
 8. ~~CLAUDE.md~~: updated to the local-first plan. `CLAUDE.local.md` is private; Patrick updates it.
 9. **Vision scope:** how far to take Phase 9 (added 2026-12-03 as a very ambitious stretch goal). Decide after Spike C and tier 1.

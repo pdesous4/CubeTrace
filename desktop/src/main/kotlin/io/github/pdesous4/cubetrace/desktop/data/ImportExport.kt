@@ -3,7 +3,9 @@ package io.github.pdesous4.cubetrace.desktop.data
 import io.github.pdesous4.cubetrace.core.export.exportCsv
 import io.github.pdesous4.cubetrace.core.export.exportJson
 import io.github.pdesous4.cubetrace.core.model.Categories
+import io.github.pdesous4.cubetrace.core.model.Phases
 import io.github.pdesous4.cubetrace.core.model.Session
+import io.github.pdesous4.cubetrace.core.model.Split
 import io.github.pdesous4.cubetrace.core.parse.ImportPlan
 import io.github.pdesous4.cubetrace.core.parse.importText
 import io.github.pdesous4.cubetrace.core.parse.planImport
@@ -26,6 +28,9 @@ sealed interface ImportTarget {
     data class New(val name: String, val event: String, val category: String = Categories.FULL) : ImportTarget
     data class Existing(val sessionId: String) : ImportTarget
 }
+
+/** What one import did: solves [added], and existing solves that got their missing splits ([splitsAdded]). */
+data class ImportResult(val added: Int, val splitsAdded: Int)
 
 /** Reading files, importing into sessions, exporting and backups. File I/O runs on [Dispatchers.IO]. */
 class ImportExport(private val container: AppContainer, private val clock: () -> Long = System::currentTimeMillis) {
@@ -52,27 +57,40 @@ class ImportExport(private val container: AppContainer, private val clock: () ->
         )
     }
 
-    /** Imports [found] into [target]; returns how many solves were added. */
-    suspend fun import(found: Session, target: ImportTarget): Int {
+    /**
+     * Imports [found] into [target]: new solves, plus splits for solves the session already has
+     * without them. Phases come along: a new session takes the file's, an existing session
+     * without phases takes them too, and splits are renamed after an existing session's phases
+     * when the counts fit.
+     */
+    suspend fun import(found: Session, target: ImportTarget): ImportResult {
         val plan = plan(found, target)
-        if (plan.toAdd.isEmpty()) return 0
-        val sessionId = when (target) {
-            is ImportTarget.New -> container.sessions.create(target.name.trim().ifEmpty { found.name }, target.event, target.category).id
-            is ImportTarget.Existing -> target.sessionId
+        if (plan.isEmpty) return ImportResult(0, 0)
+        val session = when (target) {
+            is ImportTarget.New -> container.sessions.create(target.name.trim().ifEmpty { found.name }, target.event, target.category, found.phases)
+            is ImportTarget.Existing -> checkNotNull(container.sessions.get(target.sessionId)) { "the session is gone" }
         }
-        val event = container.sessions.get(sessionId)?.event
+        var phases = session.phases
+        if (phases.isEmpty() && found.phases.isNotEmpty()) {
+            container.sessions.setPhases(session.id, found.phases)
+            phases = found.phases
+        }
+        fun named(splits: List<Split>) = if (phases.isEmpty()) splits else Phases.rename(splits, phases)
         container.solves.addAll(
-            sessionId,
-            plan.toAdd.map { it.copy(event = it.event ?: event) },
-            plan.rounds.map { it.copy(event = it.event ?: event) },
+            session.id,
+            plan.toAdd.map { it.copy(event = it.event ?: session.event, splits = named(it.splits)) },
+            plan.rounds.map { it.copy(event = it.event ?: session.event) },
         )
-        return plan.toAdd.size
+        if (plan.addSplits.isNotEmpty()) container.solves.setSplits(plan.addSplits.mapValues { named(it.value) })
+        return ImportResult(plan.toAdd.size, plan.addSplits.size)
     }
 
     /** Every session with its solves and comp rounds, as CubeTrace JSON. */
     suspend fun exportAllJson(): String {
         val infos = container.sessions.observeAll().first()
-        val sessions = infos.map { s -> Session(s.id, s.name, s.event, solves = container.solves.observeSession(s.id).first(), category = s.category) }
+        val sessions = infos.map { s ->
+            Session(s.id, s.name, s.event, solves = container.solves.observeSession(s.id).first(), category = s.category, phases = s.phases)
+        }
         val rounds = infos.associate { it.id to container.rounds.observeSession(it.id).first() }
         return withContext(Dispatchers.Default) { exportJson(sessions, rounds, clock()) }
     }

@@ -1,5 +1,15 @@
 package io.github.pdesous4.cubetrace.desktop.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import io.github.pdesous4.cubetrace.core.stats.PhaseSummary
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -41,6 +51,7 @@ fun StatsScreen(state: AppState) {
     val allSolves by state.scopeSolves.collectAsState()
     val rounds by state.scopeRounds.collectAsState()
     val view by state.statsView.collectAsState()
+    val phaseStats by state.phaseStats.collectAsState()
     val decimals = settings.decimals
     val mode = settings.currentMode
 
@@ -59,6 +70,57 @@ fun StatsScreen(state: AppState) {
             if (compRounds != null) {
                 Card("Comp rounds", 320) { CompRounds(compRounds, decimals) }
             }
+            phaseStats?.let { p -> Card("Phases", 600) { PhaseTable(p, s.solves.size, decimals) } }
+        }
+    }
+}
+
+/**
+ * Per-phase stats: where the time goes (one segmented bar of mean phase times), then a table
+ * with each phase's mean, best, ao12s and share. The table names every color in the bar.
+ */
+@Composable
+private fun PhaseTable(p: PhaseSummary, solveCount: Int, decimals: Int) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    if (p.count == 0) {
+        Text(
+            "No split solves yet. With splits on, press the stop key at the end of each phase; " +
+                "solves recorded with a different number of phases aren't counted.",
+            color = muted,
+        )
+        return
+    }
+    Text(
+        "${p.count} of $solveCount solves have splits${if (p.count < solveCount) " (DNFs and solves without fitting splits are left out)" else ""}.",
+        style = MaterialTheme.typography.bodySmall, color = muted,
+    )
+    val colors = LocalChartColors.current
+    Canvas(Modifier.fillMaxWidth().height(20.dp).semantics { contentDescription = "Mean time per phase" }) {
+        val gap = 2.dp.toPx()
+        var x = 0f
+        p.rows.forEachIndexed { i, r ->
+            val w = (r.share.takeIf { it.isFinite() } ?: 0.0).toFloat() * size.width
+            val x0 = x + if (i > 0) gap / 2 else 0f
+            val x1 = x + w - if (i < p.rows.lastIndex) gap / 2 else 0f
+            if (x1 > x0) drawRoundRect(colors.phase(i), Offset(x0, 0f), Size(x1 - x0, size.height), CornerRadius(4.dp.toPx()))
+            x += w
+        }
+    }
+    Row {
+        Cell("", 150)
+        HeaderCell("mean", 80); HeaderCell("best", 80); HeaderCell("ao12", 80); HeaderCell("best ao12", 90); HeaderCell("share", 70)
+    }
+    p.rows.forEachIndexed { i, r ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.width(150.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Canvas(Modifier.size(10.dp)) { drawCircle(colors.phase(i)) }
+                Text(r.name)
+            }
+            ValueCell(formatTime(r.mean, decimals), 80)
+            ValueCell(formatTime(r.best, decimals), 80)
+            ValueCell(formatTime(r.currentAo12, decimals), 80)
+            ValueCell(formatTime(r.bestAo12, decimals), 90)
+            ValueCell(if (r.share.isFinite()) "%.0f%%".format(r.share * 100) else "—", 70)
         }
     }
 }

@@ -5,6 +5,7 @@ import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.CompRound
 import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.Solve
+import io.github.pdesous4.cubetrace.core.model.Split
 import kotlinx.coroutines.flow.Flow
 
 /*
@@ -24,6 +25,8 @@ data class SessionInfo(
     val sortOrder: Int,
     /** Full solves or a kind of training. See [Categories]. */
     val category: String = Categories.FULL,
+    /** Phases the timer splits solves into; empty = no splits. See [io.github.pdesous4.cubetrace.core.model.Phases]. */
+    val phases: List<String> = emptyList(),
 )
 
 /** A soft-deleted session that can be restored. */
@@ -39,9 +42,14 @@ interface SessionRepository {
     suspend fun get(id: String): SessionInfo?
 
     /** Adds a session at the top of the list (newest first). */
-    suspend fun create(name: String, event: String, category: String = Categories.FULL): SessionInfo
+    suspend fun create(
+        name: String, event: String, category: String = Categories.FULL, phases: List<String> = emptyList(),
+    ): SessionInfo
 
     suspend fun rename(id: String, name: String)
+
+    /** Sets the phases the timer splits solves into (empty = no splits). Recorded splits are kept. */
+    suspend fun setPhases(id: String, phases: List<String>)
 
     suspend fun setCategory(id: String, category: String)
 
@@ -80,6 +88,12 @@ interface SolveRepository {
     suspend fun setPenalty(id: String, penalty: Penalty)
 
     suspend fun setComment(id: String, comment: String)
+
+    /**
+     * Replaces the splits of each solve id in [splits] (an empty list removes them), in one
+     * transaction. The old split rows are soft-deleted.
+     */
+    suspend fun setSplits(splits: Map<String, List<Split>>)
 
     /**
      * Soft delete. Throws [IllegalStateException] for a comp solve outside the

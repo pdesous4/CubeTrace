@@ -1,8 +1,10 @@
 package io.github.pdesous4.cubetrace.core.sample
 
 import io.github.pdesous4.cubetrace.core.model.Penalty
+import io.github.pdesous4.cubetrace.core.model.Phases
 import io.github.pdesous4.cubetrace.core.model.Session
 import io.github.pdesous4.cubetrace.core.model.Solve
+import io.github.pdesous4.cubetrace.core.model.Split
 import java.time.Instant
 import kotlin.math.PI
 import kotlin.math.cos
@@ -45,5 +47,28 @@ fun sampleSession(count: Int = 1500, seed: Long = 42): Session {
             event = "333",
         )
     }
-    return Session(id = "sample", name = "Sample 3x3", event = "333", source = "Sample data", solves = solves)
+    return Session(
+        id = "sample", name = "Sample 3x3", event = "333", source = "Sample data",
+        solves = withCfopSplits(solves, seed), phases = Phases.CFOP,
+    )
+}
+
+/**
+ * Adds CFOP splits to every solve: cross ~13%, F2L ~52%, OLL ~18%, PLL ~17% of the time, jittered.
+ * Uses its own random stream, so the times are the same as without splits.
+ */
+private fun withCfopSplits(solves: List<Solve>, seed: Long): List<Solve> {
+    var state = (seed + 7_919) and 0xFFFFFFFFL
+    fun rand(): Double {
+        state = (state * 1664525L + 1013904223L) and 0xFFFFFFFFL
+        return state / 4294967296.0
+    }
+    val shares = listOf(0.13, 0.52, 0.18, 0.17)
+    return solves.map { s ->
+        val weights = shares.map { it * (0.7 + 0.6 * rand()) }
+        val total = weights.sum()
+        var acc = 0.0
+        val offsets = weights.dropLast(1).map { w -> acc += w; (s.timeMs * acc / total).roundToLong() }
+        s.copy(splits = Phases.rename(offsets.map { Split("", it) }, Phases.CFOP))
+    }
 }

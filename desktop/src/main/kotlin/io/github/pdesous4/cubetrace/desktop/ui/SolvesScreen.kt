@@ -54,6 +54,7 @@ import io.github.pdesous4.cubetrace.core.model.ModeRules
 import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.SolveMode
+import io.github.pdesous4.cubetrace.core.model.Split
 import io.github.pdesous4.cubetrace.core.stats.PenaltyFilter
 import io.github.pdesous4.cubetrace.core.stats.SolveRow
 import io.github.pdesous4.cubetrace.core.stats.SolveSort
@@ -73,6 +74,7 @@ fun SolvesScreen(state: AppState) {
     val settings by state.settings.collectAsState()
     val stats by state.stats.collectAsState()
     val rounds by state.scopeRounds.collectAsState()
+    val current by state.currentSession.collectAsState()
     val mode = settings.currentMode
     val decimals = settings.decimals
 
@@ -172,6 +174,8 @@ fun SolvesScreen(state: AppState) {
         SolveDialog(
             row = open,
             decimals = decimals,
+            phases = current?.phases.orEmpty(),
+            onSplits = { state.setSplits(open.solve, it) },
             canRetry = ModeRules.canRetry(mode) && open.solve.mode == SolveMode.PRACTICE && open.solve.scramble.isNotBlank(),
             canDelete = ModeRules.canDelete(open.solve, rounds),
             onPenalty = { state.setPenalty(open.solve, it) },
@@ -239,6 +243,8 @@ private fun SolveRowView(row: SolveRow, selected: Boolean, decimals: Int, onClic
 private fun SolveDialog(
     row: SolveRow,
     decimals: Int,
+    phases: List<String>,
+    onSplits: (List<Split>) -> Unit,
     canRetry: Boolean,
     canDelete: Boolean,
     onPenalty: (Penalty) -> Unit,
@@ -249,6 +255,8 @@ private fun SolveDialog(
 ) {
     val s = row.solve
     var comment by remember(s.id) { mutableStateOf(s.comment) }
+    var editingSplits by remember(s.id) { mutableStateOf(false) }
+    val phaseNames = phaseNamesFor(s, phases)
     val close = { if (comment.trim() != s.comment) onComment(comment.trim()); onDismiss() }
     AlertDialog(
         onDismissRequest = close,
@@ -271,10 +279,14 @@ private fun SolveDialog(
                         SegmentedButton(selected = s.penalty == p, onClick = { onPenalty(p) }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
                     }
                 }
+                phaseNames?.let { PhaseBreakdown(s, it, decimals) }
                 OutlinedTextField(comment, { comment = it }, label = { Text("Comment") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (canRetry) OutlinedButton(onClick = onRetry) { Text("Retry this scramble") }
                     if (canDelete) OutlinedButton(onClick = onDelete) { Text("Delete") }
+                    if (phaseNames != null) OutlinedButton(onClick = { editingSplits = true }) {
+                        Text(if (s.splits.isEmpty()) "Add splits…" else "Edit splits…")
+                    }
                 }
                 if (s.mode == SolveMode.COMP) {
                     Text(
@@ -286,4 +298,7 @@ private fun SolveDialog(
         },
         confirmButton = { TextButton(onClick = close) { Text("Done") } },
     )
+    if (editingSplits && phaseNames != null) {
+        SplitEditorDialog(s, phaseNames, decimals, onSave = onSplits, onDismiss = { editingSplits = false })
+    }
 }

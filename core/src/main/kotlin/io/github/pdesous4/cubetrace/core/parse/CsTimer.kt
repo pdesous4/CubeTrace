@@ -3,9 +3,12 @@ package io.github.pdesous4.cubetrace.core.parse
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.PLUS_TWO_MS
 import io.github.pdesous4.cubetrace.core.model.Penalty
+import io.github.pdesous4.cubetrace.core.model.Phases
 import io.github.pdesous4.cubetrace.core.model.Session
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.SolveSource
+import io.github.pdesous4.cubetrace.core.model.Split
+import io.github.pdesous4.cubetrace.core.model.SplitSource
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -19,7 +22,7 @@ import kotlinx.serialization.json.longOrNull
 /*
  * csTimer "Export to file" format (JSON):
  * {
- *   "session1": [ [[penalty, timeMs, ...splits], scramble, comment, unixSeconds], ... ],
+ *   "session1": [ [[penalty, timeMs, ...splits newest first], scramble, comment, unixSeconds], ... ],
  *   "session2": ...,
  *   "properties": { "sessionData": "{\"1\":{\"name\":\"3x3\",\"opt\":{\"scrType\":\"333\"},\"rank\":1}}", ... }
  * }
@@ -43,8 +46,16 @@ fun parseCsTimer(root: JsonObject): List<Session> {
         val num = SESSION_KEY.matchEntire(key)?.groupValues?.get(1) ?: continue
         val entries = value.unwrapJsonString() as? JsonArray ?: continue
 
-        val solves = entries.mapNotNull(::parseEntry)
-        if (solves.isEmpty()) continue
+        val parsed = entries.mapNotNull(::parseEntry)
+        if (parsed.isEmpty()) continue
+        // Multi-phase sessions: name the splits after phases guessed from the usual split count.
+        val splitCount = parsed.filter { it.splits.isNotEmpty() }.groupingBy { it.splits.size }.eachCount()
+            .maxByOrNull { it.value }?.key
+        val phases = splitCount?.let { Phases.guess(it + 1) }.orEmpty()
+        val solves = parsed.map { s ->
+            if (s.splits.isEmpty()) s
+            else s.copy(splits = Phases.rename(s.splits, if (s.splits.size == splitCount) phases else Phases.numbered(s.splits.size + 1)))
+        }
 
         val info = meta?.get(num).unwrapJsonString() as? JsonObject
         val name = (info?.get("name") as? JsonPrimitive)?.contentOrNull ?: "Session $num"
@@ -59,6 +70,7 @@ fun parseCsTimer(root: JsonObject): List<Session> {
                 event = if (training != null) "333" else normalizeEvent(scrType) ?: scrType,
                 source = "csTimer", solves = solves,
                 category = training?.let(Categories::normalize) ?: Categories.FULL,
+                phases = phases,
             ),
         )
     }
@@ -80,6 +92,13 @@ private fun parseEntry(entry: JsonElement): Solve? {
         time = ms + pen - PLUS_TWO_MS // stacked penalties: keep the extra beyond one +2 in the raw time
     }
     val seconds = (arr.getOrNull(3) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
+    // Multi-phase splits follow the time, newest first: [pen, total, end of phase N-1, ..., end of phase 1],
+    // each measured from the start. Read order-agnostically, keeping those inside the solve.
+    val splits = (2 until result.size)
+        .mapNotNull { (result[it] as? JsonPrimitive)?.longOrNull }
+        .filter { it in 1 until ms }
+        .distinct().sorted()
+        .map { Split(phase = "", offsetMs = it, source = SplitSource.MANUAL) }
     return Solve(
         timeMs = time,
         penalty = penalty,
@@ -87,6 +106,7 @@ private fun parseEntry(entry: JsonElement): Solve? {
         comment = (arr.getOrNull(2) as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
         solvedAt = seconds?.let { (it * 1000).toLong() },
         source = SolveSource.IMPORT,
+        splits = splits,
     )
 }
 

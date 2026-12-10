@@ -106,17 +106,21 @@ fun DataScreen(state: AppState) {
             error = null; message = null
             var added = 0
             var skipped = 0
+            var withSplits = 0
             var done = 0
             try {
                 // Each session imports in its own transaction, so a failure keeps the ones before it.
                 for (f in chosen) {
                     val plan = state.data.plan(f.session, f.target)
-                    added += state.data.import(f.session, f.target)
+                    val result = state.data.import(f.session, f.target)
+                    added += result.added
+                    withSplits += result.splitsAdded
                     skipped += plan.duplicates
                     done++
                 }
                 message = "Imported $added solves into $done session${if (done == 1) "" else "s"}" +
-                    (if (skipped > 0) ", skipped $skipped already there." else ".")
+                    (if (skipped > 0) ", skipped $skipped already there" else "") +
+                    (if (withSplits > 0) ", added splits to $withSplits existing solve${if (withSplits == 1) "" else "s"}." else ".")
                 draft.clear()
             } catch (e: CancellationException) {
                 throw e
@@ -166,8 +170,11 @@ fun DataScreen(state: AppState) {
                 }
                 found.forEach { f -> FoundRow(f, sessions, state, detector, draft.autoDetect) }
                 val total = found.filter { it.selected }.sumOf { it.plan?.toAdd?.size ?: 0 }
+                val splitsOnly = found.filter { it.selected }.sumOf { it.plan?.addSplits?.size ?: 0 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = ::runImport, enabled = !busy && total > 0) { Text("Import $total solves") }
+                    Button(onClick = ::runImport, enabled = !busy && (total > 0 || splitsOnly > 0)) {
+                        Text(if (total == 0 && splitsOnly > 0) "Add splits to $splitsOnly solves" else "Import $total solves")
+                    }
                     TextButton(onClick = { draft.clear() }) { Text("Cancel") }
                 }
             }
@@ -362,7 +369,8 @@ private fun FoundRow(f: FoundSession, sessions: List<SessionInfo>, state: AppSta
             Column(Modifier.width(240.dp)) {
                 Text(f.session.name, fontWeight = FontWeight.Medium)
                 Text(
-                    "${solves.size} solves" + if (dates.isNotEmpty()) " · ${formatDate(dates.min())} – ${formatDate(dates.max())}" else "",
+                    "${solves.size} solves" + (if (dates.isNotEmpty()) " · ${formatDate(dates.min())} – ${formatDate(dates.max())}" else "") +
+                        (if (f.session.phases.isNotEmpty()) " · splits: ${f.session.phases.joinToString(" / ")}" else ""),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -375,7 +383,7 @@ private fun FoundRow(f: FoundSession, sessions: List<SessionInfo>, state: AppSta
                     plan == null -> "…"
                     plan.duplicates == 0 -> "${plan.toAdd.size} new"
                     else -> "${plan.toAdd.size} new · ${plan.duplicates} already there"
-                },
+                } + (plan?.addSplits?.size?.takeIf { it > 0 }?.let { " · splits for $it" } ?: ""),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

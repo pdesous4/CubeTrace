@@ -3,6 +3,7 @@ package io.github.pdesous4.cubetrace.core.parse
 import io.github.pdesous4.cubetrace.core.model.CompRound
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.SolveMode
+import io.github.pdesous4.cubetrace.core.model.Split
 import io.github.pdesous4.cubetrace.core.model.newId
 
 /**
@@ -27,13 +28,22 @@ data class ImportPlan(
     val duplicates: Int,
     /** Comp rounds to create for the comp solves in [toAdd], with fresh ids. Store them before the solves. */
     val rounds: List<CompRound> = emptyList(),
-)
+    /**
+     * Splits for solves the session already has without any, by existing solve id: the duplicate
+     * in the file has them (e.g. a csTimer re-export after splits were turned on).
+     */
+    val addSplits: Map<String, List<Split>> = emptyMap(),
+) {
+    /** True when importing changes nothing. */
+    val isEmpty: Boolean get() = toAdd.isEmpty() && addSplits.isEmpty()
+}
 
 /**
  * Plans importing [incoming] (with its comp [incomingRounds]) into a session that already holds
  * [existing] solves and [existingRounds].
  *
- * - Solves the session already has (same [importKeys]) are skipped.
+ * - Solves the session already has (same [importKeys]) are skipped. If the existing copy has no
+ *   splits and the incoming one does, its splits are offered in [ImportPlan.addSplits].
  * - Each new solve gets a fresh id; retry links are remapped to the new ids, or to the
  *   existing copy when the original was a duplicate, and dropped if the original is missing.
  * - Comp solves stay comp when their round is in [incomingRounds] (CubeTrace backups), and the
@@ -100,5 +110,10 @@ fun planImport(
         if (!r.isOpen || r === stayOpen) r
         else r.copy(abandonedAt = toAdd.filter { it.roundId == r.id }.mapNotNull { it.solvedAt }.maxOrNull() ?: r.startedAt)
     }
-    return ImportPlan(toAdd, duplicates, rounds)
+    val existingById = existing.associateBy { it.id }
+    val addSplits = incoming.mapNotNull { s ->
+        val copy = matches[s.id]?.let(existingById::get) ?: return@mapNotNull null
+        if (s.splits.isEmpty() || copy.splits.isNotEmpty()) null else copy.id to s.splits
+    }.toMap()
+    return ImportPlan(toAdd, duplicates, rounds, addSplits)
 }

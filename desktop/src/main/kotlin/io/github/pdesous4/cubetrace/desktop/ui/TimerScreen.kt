@@ -114,13 +114,20 @@ fun TimerScreen(state: AppState) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (!active && mode == SolveMode.COMP) RoundTracker(roundsWithSolves, settings.decimals)
                     TimeDisplay(timer, settings.decimals, settings.hideTime(mode))
+                    if (active) RunningPhase(timer, settings.decimals, settings.hideTime(mode))
                     if (!active) {
-                        SolveActions(timer, mode, rounds)
+                        SolveActions(timer, mode, rounds, settings.decimals)
                         if (timer.lastSolve == null && timer.deleted == null) {
                             Text(
                                 if (ModeRules.inspectionEnabled(mode, settings.practiceInspection))
                                     "Press space to start inspection, then hold space and release to start"
                                 else "Hold space until the time turns green, then release to start",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (timer.lastSolve == null && timer.phases.size >= 2) {
+                            Text(
+                                "Splits on: press space at the end of ${timer.phases.dropLast(1).joinToString(", ")}, then once more to stop",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -234,9 +241,33 @@ private fun TimeDisplay(timer: TimerController, decimals: Int, hideRunning: Bool
     Text(text, color = color, fontSize = 112.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace)
 }
 
+/**
+ * While a split solve runs: the phase in progress ("F2L · 2 of 4") and the phases already done.
+ * Hidden times hide the splits too.
+ */
 @Composable
-private fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<CompRound>) {
+private fun RunningPhase(timer: TimerController, decimals: Int, hideTimes: Boolean) {
+    val s = timer.state as? TimerState.Running ?: return
+    val phases = timer.phases
+    if (phases.size < 2) return
+    val index = s.splitsMs.size.coerceAtMost(phases.lastIndex)
+    val colors = LocalChartColors.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Canvas(Modifier.size(10.dp)) { drawCircle(colors.phase(index)) }
+        Text("${phases[index]} · ${index + 1} of ${phases.size}", style = MaterialTheme.typography.titleMedium)
+    }
+    if (!hideTimes && s.splitsMs.isNotEmpty()) {
+        Text(
+            s.splitsMs.mapIndexed { i, o -> "${phases[i]} ${formatTime(o - (s.splitsMs.getOrNull(i - 1) ?: 0L), decimals)}" }.joinToString("  ·  "),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
+@Composable
+private fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<CompRound>, decimals: Int) {
     var commenting by remember { mutableStateOf(false) }
+    var editingSplits by remember { mutableStateOf(false) }
     val last = timer.lastSolve
     val deleted = timer.deleted
     if (deleted != null) {
@@ -247,6 +278,7 @@ private fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<C
         return
     }
     if (last == null) return
+    val phaseNames = phaseNamesFor(last, timer.phases)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         SingleChoiceSegmentedButtonRow {
             listOf(Penalty.OK to "OK", Penalty.PLUS2 to "+2", Penalty.DNF to "DNF").forEachIndexed { i, (p, label) ->
@@ -260,8 +292,19 @@ private fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<C
         OutlinedButton(onClick = { commenting = true }) { Text(if (last.comment.isBlank()) "Comment" else "Edit comment") }
         if (ModeRules.canDelete(last, rounds)) OutlinedButton(onClick = timer::deleteLast) { Text("Delete  ^Del") }
         if (ModeRules.canRetry(mode)) OutlinedButton(onClick = timer::retryLast) { Text("Retry  ^R") }
+        if (phaseNames != null) OutlinedButton(onClick = { editingSplits = true }) { Text("Splits…") }
     }
+    phaseNames?.let { PhaseBreakdown(last, it, decimals) }
     if (last.comment.isNotBlank()) Text("“${last.comment}”", color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    if (editingSplits && phaseNames != null) {
+        // The dialog shares the window's key handler: space must not start the timer behind it.
+        DisposableEffect(Unit) {
+            timer.keysEnabled = false
+            onDispose { timer.keysEnabled = true }
+        }
+        SplitEditorDialog(last, phaseNames, decimals, onSave = timer::setSplits, onDismiss = { editingSplits = false })
+    }
 
     if (commenting) {
         var text by remember { mutableStateOf(last.comment) }

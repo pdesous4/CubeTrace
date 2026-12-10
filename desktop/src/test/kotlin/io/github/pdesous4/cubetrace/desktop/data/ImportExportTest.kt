@@ -37,7 +37,7 @@ class ImportExportTest {
         val found = data.read(file("cstimer.txt", CSTIMER))
         assertEquals(listOf("3x3 main" to null, "2x2" to "222"), found.map { it.name to it.event })
 
-        assertEquals(3, data.import(found[0], ImportTarget.New("3x3 main", "333")))
+        assertEquals(3, data.import(found[0], ImportTarget.New("3x3 main", "333")).added)
         val session = container.sessions.observeAll().first().single()
         val solves = container.solves.observeSession(session.id).first()
         assertEquals(listOf(Penalty.OK, Penalty.PLUS2, Penalty.DNF), solves.map { it.penalty })
@@ -45,7 +45,7 @@ class ImportExportTest {
 
         val again = data.read(file("cstimer.txt", CSTIMER))[0]
         assertEquals(3, data.plan(again, ImportTarget.Existing(session.id)).duplicates)
-        assertEquals(0, data.import(again, ImportTarget.Existing(session.id)))
+        assertEquals(0, data.import(again, ImportTarget.Existing(session.id)).added)
         assertEquals(3, container.solves.observeSession(session.id).first().size)
     }
 
@@ -59,7 +59,7 @@ class ImportExportTest {
         val fresh = AppContainer(Databases.inMemory())
         val restore = ImportExport(fresh)
         val found = restore.read(exported).single()
-        assertEquals(3, restore.import(found, ImportTarget.New(found.name, found.event!!)))
+        assertEquals(3, restore.import(found, ImportTarget.New(found.name, found.event!!)).added)
         val back = fresh.solves.observeSession(fresh.sessions.observeAll().first().single().id).first()
         assertEquals(listOf(11_000L, 12_000L, 13_000L), back.map { it.timeMs })
         assertEquals("hi", back[0].comment)
@@ -79,7 +79,7 @@ class ImportExportTest {
         val fresh = AppContainer(Databases.inMemory())
         val restore = ImportExport(fresh)
         val found = restore.read(exported).single()
-        assertEquals(7, restore.import(found, ImportTarget.New(found.name, found.event!!)))
+        assertEquals(7, restore.import(found, ImportTarget.New(found.name, found.event!!)).added)
         val session = fresh.sessions.observeAll().first().single()
         val back = fresh.solves.observeSession(session.id).first()
         assertEquals(listOf(SolveMode.PRACTICE) + List(6) { SolveMode.COMP }, back.map { it.mode })
@@ -94,7 +94,7 @@ class ImportExportTest {
         val plan = restore.plan(again, ImportTarget.Existing(session.id))
         assertEquals(0, plan.toAdd.size)
         assertEquals(7, plan.duplicates)
-        assertEquals(0, restore.import(again, ImportTarget.Existing(session.id)))
+        assertEquals(0, restore.import(again, ImportTarget.Existing(session.id)).added)
         assertEquals(2, fresh.rounds.observeSession(session.id).first().size)
     }
 
@@ -109,6 +109,40 @@ class ImportExportTest {
 
         repeat(4) { now += 1_000; data.backupNow(keep = 3) }
         assertEquals(3, data.backups().size)
+    }
+
+    private val MULTI_PHASE = """
+        {
+          "session1": [
+            [[0, 21014, 20600, 16913, 2577], "R U", "", 1700000000],
+            [[0, 23225, 17989, 12939, 2799], "F2 B2", "", 1700000060]
+          ],
+          "properties": {"sessionData": "{\"1\":{\"name\":\"Splits\"}}"}
+        }
+    """.trimIndent()
+
+    @Test fun `csTimer splits come along, a new session gets the phases and a re-import fills missing splits`() = runBlocking {
+        val found = data.read(file("phases.txt", MULTI_PHASE)).single()
+        assertEquals(2, data.import(found, ImportTarget.New("Splits", "333")).added)
+        val session = container.sessions.observeAll().first().single()
+        assertEquals(listOf("Cross", "F2L", "OLL", "PLL"), session.phases)
+        assertEquals(listOf("Cross", "F2L", "OLL"), container.solves.observeSession(session.id).first()[0].splits.map { it.phase })
+
+        // The same solves imported earlier without splits, into a session with its own phase names.
+        val plain = container.sessions.create("Plain", "333", phases = listOf("C", "F", "O", "P"))
+        container.solves.addAll(plain.id, found.solves.map { it.copy(id = "p-${it.scramble}", splits = emptyList()) })
+        val result = data.import(found, ImportTarget.Existing(plain.id))
+        assertEquals(ImportResult(added = 0, splitsAdded = 2), result)
+        val filled = container.solves.observeSession(plain.id).first()
+        assertEquals(listOf("C", "F", "O"), filled[0].splits.map { it.phase }, "renamed after the session's phases")
+        assertEquals(ImportResult(0, 0), data.import(found, ImportTarget.Existing(plain.id)), "nothing left to do")
+    }
+
+    @Test fun `an existing session without phases takes the file's`() = runBlocking {
+        val found = data.read(file("phases.txt", MULTI_PHASE)).single()
+        val s = container.sessions.create("Main", "333")
+        data.import(found, ImportTarget.Existing(s.id))
+        assertEquals(listOf("Cross", "F2L", "OLL", "PLL"), container.sessions.get(s.id)?.phases)
     }
 
     @Test fun `throwaway containers never write backups`() = runBlocking {

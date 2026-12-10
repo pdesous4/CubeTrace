@@ -86,6 +86,8 @@ data class Session(
     val category: String = Categories.FULL,
     /** Comp rounds of [solves]. Only CubeTrace exports have them; other timers' files have no comp solves. */
     val rounds: List<CompRound> = emptyList(),
+    /** Phases the solves are split into; empty = no splits. See [Phases]. */
+    val phases: List<String> = emptyList(),
 )
 
 const val PLUS_TWO_MS = 2000L

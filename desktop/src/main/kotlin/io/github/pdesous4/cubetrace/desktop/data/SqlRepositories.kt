@@ -7,6 +7,7 @@ import io.github.pdesous4.cubetrace.core.model.COMP_ROUND_SIZE
 import io.github.pdesous4.cubetrace.core.model.CompRound
 import io.github.pdesous4.cubetrace.core.model.ModeRules
 import io.github.pdesous4.cubetrace.core.model.Penalty
+import io.github.pdesous4.cubetrace.core.model.Phases
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.SolveMode
 import io.github.pdesous4.cubetrace.core.model.SolveSource
@@ -48,24 +49,28 @@ class SqlSessionRepository(
             .asFlow().mapToList(io)
 
     override fun observeDeleted(): Flow<List<DeletedSession>> =
-        q.selectDeleted { id, name, event, sortOrder, category, deletedAt ->
-            DeletedSession(sessionInfo(id, name, event, sortOrder, category), deletedAt ?: 0)
+        q.selectDeleted { id, name, event, sortOrder, category, phases, deletedAt ->
+            DeletedSession(sessionInfo(id, name, event, sortOrder, category, phases), deletedAt ?: 0)
         }.asFlow().mapToList(io)
 
     override suspend fun get(id: String): SessionInfo? = withContext(io) {
         q.selectById(id, ::sessionInfo).executeAsOneOrNull()
     }
 
-    override suspend fun create(name: String, event: String, category: String): SessionInfo = withContext(io) {
+    override suspend fun create(name: String, event: String, category: String, phases: List<String>): SessionInfo = withContext(io) {
         db.transactionWithResult {
             val order = q.topSortOrder().executeAsOne()
-            val session = SessionInfo(newId(), name, event, order.toInt(), category)
-            q.insert(session.id, name, event, category, order, clock())
+            val clean = Phases.normalize(phases)
+            val session = SessionInfo(newId(), name, event, order.toInt(), category, clean)
+            q.insert(session.id, name, event, category, Phases.toJson(clean), order, clock())
             session
         }
     }
 
     override suspend fun rename(id: String, name: String) = io.exec { q.rename(name, clock(), id) }
+
+    override suspend fun setPhases(id: String, phases: List<String>) =
+        io.exec { q.setPhases(Phases.toJson(Phases.normalize(phases)), clock(), id) }
 
     override suspend fun setCategory(id: String, category: String) = io.exec { q.setCategory(category, clock(), id) }
 
@@ -146,6 +151,18 @@ class SqlSolveRepository(
     override suspend fun setPenalty(id: String, penalty: Penalty) = io.exec { solves.setPenalty(penalty.name, clock(), id) }
 
     override suspend fun setComment(id: String, comment: String) = io.exec { solves.setComment(comment, clock(), id) }
+
+    override suspend fun setSplits(splits: Map<String, List<Split>>) = withContext(io) {
+        val now = clock()
+        db.transaction {
+            for ((solveId, list) in splits) {
+                this@SqlSolveRepository.splits.softDeleteBySolve(now, solveId)
+                for (split in list.sortedBy { it.offsetMs }) {
+                    this@SqlSolveRepository.splits.insert(newId(), solveId, split.phase, split.offsetMs, split.source.name, if (split.edited) 1 else 0, now)
+                }
+            }
+        }
+    }
 
     override suspend fun delete(id: String) = withContext(io) {
         db.transaction {
@@ -257,8 +274,8 @@ private fun SolveRow.toModel(splits: List<Split>) = Solve(
     roundId = round_id,
 )
 
-private fun sessionInfo(id: String, name: String, event: String, sortOrder: Long, category: String) =
-    SessionInfo(id, name, event, sortOrder.toInt(), category)
+private fun sessionInfo(id: String, name: String, event: String, sortOrder: Long, category: String, phases: String) =
+    SessionInfo(id, name, event, sortOrder.toInt(), category, Phases.fromJson(phases))
 
 private fun SplitRow.toModel() = Split(phase, offset_ms, SplitSource.valueOf(source), edited != 0L)
 

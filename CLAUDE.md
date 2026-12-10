@@ -26,6 +26,7 @@ Open-source (GPL-3.0) local-first desktop app for Rubik's cube solvers: a timer,
 - Delimiter detection samples several lines (Twisty backups have a comma header and semicolon rows).
 - Sessions have a category (`core/model/Category.kt`): `full` or training (built-in key or custom name). "All" stats pool sessions with the same event AND category, so training never mixes into full-solve stats. csTimer training scramble types (f2l, pll, zbll, ...) import as 3x3 in their category.
 - The timer state machine takes event times in nanoseconds; inspection over 15 s is +2, over 17 s is DNF.
+- Splits: a session's `phases` (empty = none) make the stop key record N-1 splits before stopping. `Split` i ends phase i, offset from the start; phase times come from the raw time (a +2 is in no phase). Per-phase stats (`core/stats/PhaseStats.kt`) match splits by position. csTimer stores multi-phase splits newest first after the total.
 
 ## Working with the user
 - Ask about big decisions (platform, stack, scope) before building. Don't jump straight to code.

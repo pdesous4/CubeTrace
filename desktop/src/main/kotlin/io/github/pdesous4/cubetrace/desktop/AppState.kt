@@ -17,8 +17,12 @@ import io.github.pdesous4.cubetrace.core.model.SolveMode
 import io.github.pdesous4.cubetrace.core.model.CompRound
 import io.github.pdesous4.cubetrace.core.model.ModeRules
 import io.github.pdesous4.cubetrace.core.model.Penalty
+import io.github.pdesous4.cubetrace.core.model.Phases
 import io.github.pdesous4.cubetrace.core.model.Solve
+import io.github.pdesous4.cubetrace.core.model.Split
 import io.github.pdesous4.cubetrace.core.model.newId
+import io.github.pdesous4.cubetrace.core.stats.PhaseSummary
+import io.github.pdesous4.cubetrace.core.stats.phaseSummary
 import io.github.pdesous4.cubetrace.core.model.sessionGroupKey
 import io.github.pdesous4.cubetrace.core.repo.DeletedSession
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
@@ -227,6 +231,15 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
             .flatMapLatest { combined -> if (combined) statsOf(scopeSolves) else sessionStats }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
+    /**
+     * Per-phase stats of the stats scope, split into the current session's phases (in the "All"
+     * scope, sessions with other phase counts drop out). Null when the session has no phases.
+     */
+    val phaseStats: StateFlow<PhaseSummary?> =
+        combine(stats, currentSession.map { it?.phases.orEmpty() }.distinctUntilChanged()) { st, phases ->
+            st?.let { phaseSummary(it.solves, phases) }
+        }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, null)
+
     /** Solve count per session id, for the session sidebar. */
     val sessionCounts: StateFlow<Map<String, Int>> =
         container.solves.observeCounts().stateIn(scope, SharingStarted.Eagerly, emptyMap())
@@ -354,9 +367,9 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
 
     fun setStatsScope(value: StatsScope) = updateSettings { it.copy(statsScope = value) }
 
-    fun createSession(name: String, event: String, category: String = Categories.FULL) {
+    fun createSession(name: String, event: String, category: String = Categories.FULL, phases: List<String> = emptyList()) {
         scope.launch {
-            val s = container.sessions.create(name.trim().ifEmpty { eventName(event) }, event, Categories.normalize(category))
+            val s = container.sessions.create(name.trim().ifEmpty { eventName(event) }, event, Categories.normalize(category), phases)
             // Open its group in the sidebar, so the new session isn't hidden in a collapsed one.
             val key = sessionGroupKey(s.event, s.category)
             container.settings.update { it.copy(currentSessionId = s.id, collapsedGroups = it.collapsedGroups - key) }
@@ -378,13 +391,15 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     }
 
     /** Saves the edit-session dialog, writing only the fields that changed. */
-    fun editSession(id: String, name: String, event: String, category: String) {
+    fun editSession(id: String, name: String, event: String, category: String, phases: List<String>) {
         val s = sessions.value.firstOrNull { it.id == id } ?: return
         val cat = Categories.normalize(category)
+        val ph = Phases.normalize(phases)
         scope.launch {
             if (name.isNotBlank() && name.trim() != s.name) container.sessions.rename(id, name.trim())
             if (event != s.event) container.sessions.setEvent(id, event)
             if (cat != s.category) container.sessions.setCategory(id, cat)
+            if (ph != s.phases) container.sessions.setPhases(id, ph)
         }
     }
 
@@ -441,6 +456,12 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
         scope.launch { container.solves.setComment(solve.id, comment) }
     }
 
+    /** Replaces a solve's splits (the correction editor); an empty list removes them. */
+    fun setSplits(solve: Solve, splits: List<Split>) {
+        timer.solveEdited(solve.copy(splits = splits))
+        scope.launch { container.solves.setSplits(mapOf(solve.id to splits)) }
+    }
+
     /** Soft-deletes a solve. Returns false for comp solves outside the current round (see [ModeRules.canDelete]). */
     fun deleteSolve(solve: Solve): Boolean {
         if (!ModeRules.canDelete(solve, scopeRounds.value)) return false
@@ -463,7 +484,7 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     fun addSampleSession() {
         scope.launch {
             val sample = sampleSession()
-            val s = container.sessions.create(sample.name, "333")
+            val s = container.sessions.create(sample.name, "333", phases = sample.phases)
             container.solves.addAll(s.id, sample.solves.map { it.copy(id = newId()) })
             container.settings.update { it.copy(currentSessionId = s.id, currentMode = SolveMode.PRACTICE) }
         }

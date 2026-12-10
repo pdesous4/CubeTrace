@@ -17,7 +17,10 @@ import io.github.pdesous4.cubetrace.core.model.ModeRules
 import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.SolveMode
+import io.github.pdesous4.cubetrace.core.model.Split
+import io.github.pdesous4.cubetrace.core.model.SplitSource
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
+import io.github.pdesous4.cubetrace.core.timer.TimerResult
 import io.github.pdesous4.cubetrace.core.stats.NewPb
 import io.github.pdesous4.cubetrace.core.stats.SolveFilter
 import io.github.pdesous4.cubetrace.core.stats.beatsRounds
@@ -177,7 +180,11 @@ class TimerController(
         armDelayMs = settings.armDelayMs,
         inspection = ModeRules.inspectionEnabled(mode, settings.practiceInspection),
         inspectionCuesMs = if (settings.inspectionCues) listOf(8_000, 12_000) else emptyList(),
+        splitCount = (phases.size - 1).coerceAtLeast(0),
     )
+
+    /** The current session's phases: the stop key records a split at each phase change. Empty = no splits. */
+    val phases: List<String> get() = session?.phases.orEmpty()
 
     // ---- keyboard ----
 
@@ -270,16 +277,22 @@ class TimerController(
             }
             is TimerEffect.Finished -> {
                 elapsedMs = effect.result.timeMs
-                save(effect.result.timeMs, effect.result.penalty)
+                save(effect.result)
             }
-            TimerEffect.Armed, TimerEffect.Cancelled -> {}
+            TimerEffect.Armed, TimerEffect.Cancelled, is TimerEffect.Split -> {}
         }
     }
 
     // ---- solves ----
 
-    private fun save(timeMs: Long, penalty: Penalty) {
+    private fun save(result: TimerResult) {
         val session = session ?: return
+        val timeMs = result.timeMs
+        val penalty = result.penalty
+        // Split i ends phase i. The phases were read when the solve started, so the counts match.
+        val splits = result.splitsMs.mapIndexed { i, offset ->
+            Split(session.phases.getOrElse(i) { "Phase ${i + 1}" }, offset, SplitSource.MANUAL)
+        }
         val mode = mode
         val scrambleText = scramble?.text.orEmpty()
         val retryOf = retrying?.let { it.retryOf ?: it.id }
@@ -302,7 +315,7 @@ class TimerController(
                 val roundId = if (mode == SolveMode.COMP) container.rounds.openOrStart(session.id, session.event).id else null
                 val solve = Solve(
                     timeMs = timeMs, penalty = penalty, solvedAt = clock(), scramble = scrambleText,
-                    event = session.event, mode = mode, roundId = roundId, retryOf = retryOf,
+                    event = session.event, mode = mode, roundId = roundId, retryOf = retryOf, splits = splits,
                 )
                 container.solves.add(session.id, solve)
                 var completed = false
@@ -381,6 +394,15 @@ class TimerController(
         scope.launch {
             container.solves.setComment(solve.id, comment)
             lastSolve = solve.copy(comment = comment)
+        }
+    }
+
+    /** Replaces the last solve's splits (the correction editor). Splits don't affect PBs. */
+    fun setSplits(splits: List<Split>) {
+        val solve = lastSolve ?: return
+        scope.launch {
+            container.solves.setSplits(mapOf(solve.id to splits))
+            if (lastSolve?.id == solve.id) lastSolve = lastSolve?.copy(splits = splits)
         }
     }
 

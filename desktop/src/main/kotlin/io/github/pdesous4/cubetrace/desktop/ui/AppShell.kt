@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.pdesous4.cubetrace.core.model.Categories
+import io.github.pdesous4.cubetrace.core.model.Phases
 import io.github.pdesous4.cubetrace.core.model.SolveMode
 import io.github.pdesous4.cubetrace.core.model.sessionGroupKey
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
@@ -176,6 +177,9 @@ private fun Tab(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** The splits picker's "Custom…" choice. */
+private const val CUSTOM = "Custom"
+
 /** Sessions with the same event and category, in display order. */
 private data class SessionGroup(val label: String, val sessions: List<SessionInfo>)
 
@@ -270,13 +274,13 @@ private fun SessionSidebar(state: AppState) {
         }
     }
 
-    if (creating) SessionDialog(state, "New session", "Create", null, onDismiss = { creating = false }) { name, event, category ->
-        state.createSession(name, event, category)
+    if (creating) SessionDialog(state, "New session", "Create", null, onDismiss = { creating = false }) { name, event, category, phases ->
+        state.createSession(name, event, category, phases)
         creating = false
     }
     editing?.let { s ->
-        SessionDialog(state, "Edit session", "Save", s, onDismiss = { editing = null }) { name, event, category ->
-            state.editSession(s.id, name, event, category)
+        SessionDialog(state, "Edit session", "Save", s, onDismiss = { editing = null }) { name, event, category, phases ->
+            state.editSession(s.id, name, event, category, phases)
             editing = null
         }
     }
@@ -369,17 +373,27 @@ private fun SidebarRow(
     }
 }
 
-/** Creates a session, or edits [initial] when given. [onDone] receives the name, event and category. */
+/** Creates a session, or edits [initial] when given. [onDone] receives the name, event, category and phases. */
 @Composable
 private fun SessionDialog(
     state: AppState, title: String, confirmLabel: String, initial: SessionInfo?,
-    onDismiss: () -> Unit, onDone: (String, String, String) -> Unit,
+    onDismiss: () -> Unit, onDone: (String, String, String, List<String>) -> Unit,
 ) {
     val sessions by state.sessions.collectAsState()
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var event by remember { mutableStateOf(initial?.event ?: "333") }
     var category by remember { mutableStateOf(initial?.category ?: Categories.FULL) }
     var eventsOpen by remember { mutableStateOf(false) }
+    val initialPhases = initial?.phases.orEmpty()
+    // Splits: off, a preset, or custom names typed as one comma-separated line.
+    var preset by remember { mutableStateOf(if (initialPhases.isEmpty()) null else Phases.preset(initialPhases)?.name ?: CUSTOM) }
+    var customText by remember { mutableStateOf(initialPhases.takeIf { Phases.preset(it) == null }.orEmpty().joinToString(", ")) }
+    var splitsOpen by remember { mutableStateOf(false) }
+    val phases = when (preset) {
+        null -> emptyList()
+        CUSTOM -> Phases.parse(customText)
+        else -> Phases.PRESETS.first { it.name == preset }.phases
+    }
     // The dialog shares the window's key handler, so typing a space must not start the timer.
     DisposableEffect(Unit) {
         state.timer.keysEnabled = false
@@ -407,9 +421,49 @@ private fun SessionDialog(
                     CategoryPicker(category, sessions, { category = it })
                 }
                 Text(CATEGORY_HINT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Splits", Modifier.width(80.dp))
+                    Box {
+                        TextButton(onClick = { splitsOpen = true }) { Text("${preset ?: "Off"}  ▾") }
+                        DropdownMenu(expanded = splitsOpen, onDismissRequest = { splitsOpen = false }) {
+                            DropdownMenuItem(text = { Text("Off") }, onClick = { preset = null; splitsOpen = false })
+                            Phases.PRESETS.forEach { p ->
+                                DropdownMenuItem(
+                                    text = { Text("${p.name}  (${p.phases.joinToString(", ")})") },
+                                    onClick = { preset = p.name; splitsOpen = false },
+                                )
+                            }
+                            DropdownMenuItem(text = { Text("Custom…") }, onClick = { preset = CUSTOM; splitsOpen = false })
+                        }
+                    }
+                }
+                if (preset == CUSTOM) {
+                    OutlinedTextField(
+                        customText, { customText = it },
+                        label = { Text("Phase names, separated by commas") },
+                        placeholder = { Text("e.g. Cross, F2L, LL") },
+                        singleLine = true,
+                        isError = customText.isNotBlank() && phases.isEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Text(
+                    when {
+                        preset == null -> "With splits, the stop key marks the end of each phase and the last press stops the timer."
+                        phases.isEmpty() -> "Enter ${Phases.MIN} to ${Phases.MAX} phase names."
+                        else -> "Press the stop key ${phases.size} times: at the end of ${phases.dropLast(1).joinToString(", ")}, then to stop. " +
+                            "Changing the phases later keeps recorded splits; per-phase stats use solves whose split count fits."
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
-        confirmButton = { TextButton(onClick = { onDone(name, event, category) }) { Text(confirmLabel) } },
+        confirmButton = {
+            TextButton(
+                enabled = preset != CUSTOM || phases.isNotEmpty(),
+                onClick = { onDone(name, event, category, phases) },
+            ) { Text(confirmLabel) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

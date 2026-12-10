@@ -31,7 +31,27 @@ class MigrationTest {
         val sessions = SqlSessionRepository(Databases.open(file), io = Dispatchers.Unconfined)
         assertEquals(listOf("Main" to Categories.FULL), sessions.observeAll().first().map { it.name to it.category })
         sessions.create("F2L", "333", "f2l")
-        assertEquals(3L, CubeTraceDatabase.Schema.version)
+        assertEquals(4L, CubeTraceDatabase.Schema.version)
+    }
+
+    @Test fun `a v3 database gets session phases, existing sessions without splits`() = runBlocking {
+        val file = Files.createTempDirectory("cubetrace-migration-v3").resolve("cubetrace.db")
+        JdbcSqliteDriver("jdbc:sqlite:$file").use { v3 ->
+            v3.execute(null, """
+                CREATE TABLE session (
+                    id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, event TEXT NOT NULL, sort_order INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER,
+                    category TEXT NOT NULL DEFAULT 'full'
+                )
+            """.trimIndent(), 0)
+            v3.execute(null, "INSERT INTO session (id, name, event, sort_order, created_at, updated_at) VALUES ('s1', 'Main', '333', 0, 1, 1)", 0)
+            v3.execute(null, "PRAGMA user_version = 3", 0)
+        }
+
+        val sessions = SqlSessionRepository(Databases.open(file), io = Dispatchers.Unconfined)
+        assertEquals(listOf("Main" to emptyList<String>()), sessions.observeAll().first().map { it.name to it.phases })
+        sessions.setPhases("s1", listOf("Cross", "F2L", "OLL", "PLL"))
+        assertEquals(4, sessions.get("s1")?.phases?.size)
     }
 
     @Test fun `a v2 database lists sessions newest first`() = runBlocking {

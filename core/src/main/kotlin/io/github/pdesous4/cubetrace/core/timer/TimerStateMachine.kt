@@ -18,14 +18,28 @@ data class TimerConfig(
     val inspectionGraceMs: Long = 2_000,
     /** Elapsed inspection times at which a cue (beep or flash) fires. */
     val inspectionCuesMs: List<Long> = listOf(8_000, 12_000),
+    /**
+     * Phase splits per solve: with N phases this is N-1. While running, the first [splitCount]
+     * presses record a split and the next one stops the timer. 0 = a press stops it.
+     */
+    val splitCount: Int = 0,
+    /**
+     * Presses within this long after a split are ignored, so a bouncing key can't record two
+     * splits. Short, because a skipped phase (e.g. a PLL skip) is a quick double tap.
+     */
+    val splitLockoutMs: Long = 80,
 ) {
     init {
         require(armDelayMs >= 0) { "armDelayMs must be >= 0" }
+        require(splitCount >= 0) { "splitCount must be >= 0" }
     }
 }
 
-/** Time of a finished solve. [timeMs] excludes [penalty], like [io.github.pdesous4.cubetrace.core.model.Solve]. */
-data class TimerResult(val timeMs: Long, val penalty: Penalty)
+/**
+ * Time of a finished solve. [timeMs] excludes [penalty], like [io.github.pdesous4.cubetrace.core.model.Solve].
+ * [splitsMs] are the phase splits recorded on the way, as offsets from the start, in order.
+ */
+data class TimerResult(val timeMs: Long, val penalty: Penalty, val splitsMs: List<Long> = emptyList())
 
 sealed interface TimerState {
     /** Waiting. [last] is the previous result, if any, so the UI can keep showing it. */
@@ -43,8 +57,16 @@ sealed interface TimerState {
     /** Held long enough; releasing starts the solve (show green). */
     data class Armed(val inspectionStartedAt: Long?) : TimerState
 
-    /** Solve running since [startedAt]. [inspectionPenalty] is decided when the solve starts. */
-    data class Running(val startedAt: Long, val inspectionPenalty: Penalty) : TimerState
+    /**
+     * Solve running since [startedAt]. [inspectionPenalty] is decided when the solve starts.
+     * [splitsMs] are the phase splits so far (ms offsets); [lastSplitAt] is when the latest was pressed.
+     */
+    data class Running(
+        val startedAt: Long,
+        val inspectionPenalty: Penalty,
+        val splitsMs: List<Long> = emptyList(),
+        val lastSplitAt: Long? = null,
+    ) : TimerState
 
     /** Solve finished at [stoppedAt]; behaves like [Idle] for the next press, after the stop lockout. */
     data class Stopped(val result: TimerResult, val stoppedAt: Long) : TimerState
@@ -57,6 +79,8 @@ sealed interface TimerEffect {
     data class InspectionCue(val elapsedMs: Long) : TimerEffect
     data object Armed : TimerEffect
     data object Started : TimerEffect
+    /** Phase [index] (0-based) ended [offsetMs] into the solve; the next phase starts. */
+    data class Split(val index: Int, val offsetMs: Long) : TimerEffect
     data class Finished(val result: TimerResult) : TimerEffect
     data object Cancelled : TimerEffect
 }
@@ -71,6 +95,7 @@ sealed interface TimerEffect {
  *
  * Flow: Idle -press-> Holding -(armDelay)-> Armed -release-> Running -press-> Stopped.
  * With inspection: Idle -press/release-> Inspecting -press-> Holding -> Armed -release-> Running.
+ * With phase splits, Running takes [TimerConfig.splitCount] split presses before the stopping one.
  *
  * Inspection penalties follow WCA rules: starting after 15 s (up to 17 s) is +2,
  * after 17 s is DNF. Exactly 15.000 s is still OK.
@@ -95,8 +120,16 @@ class TimerStateMachine(var config: TimerConfig = TimerConfig()) {
                 tick(atNanos)
             }
             is TimerState.Running -> {
+                // Bounce protection after a split; a quick double tap for a skipped phase still counts.
+                if (s.lastSplitAt != null && atNanos - s.lastSplitAt < config.splitLockoutMs * NANOS_PER_MS) {
+                    return emptyList()
+                }
                 val elapsedMs = (atNanos - s.startedAt) / NANOS_PER_MS
-                val result = TimerResult(elapsedMs, s.inspectionPenalty)
+                if (s.splitsMs.size < config.splitCount) {
+                    state = s.copy(splitsMs = s.splitsMs + elapsedMs, lastSplitAt = atNanos)
+                    return listOf(TimerEffect.Split(s.splitsMs.size, elapsedMs))
+                }
+                val result = TimerResult(elapsedMs, s.inspectionPenalty, s.splitsMs)
                 state = TimerState.Stopped(result, atNanos)
                 listOf(TimerEffect.Finished(result))
             }

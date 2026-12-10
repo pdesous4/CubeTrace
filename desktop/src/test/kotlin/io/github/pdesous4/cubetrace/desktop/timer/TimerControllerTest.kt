@@ -261,6 +261,31 @@ class TimerControllerTest {
         assertTrue(!slowTimer.waitingForScramble())
     }
 
+    @Test fun `with phases, the stop key records named splits and the last press saves the solve`() = runBlocking {
+        val session = container.sessions.create("CFOP", "333", phases = listOf("Cross", "F2L", "OLL", "PLL"))
+        timer.bind(session, SolveMode.PRACTICE, AppSettings()); settle()
+        timer.spaceDown(t); t += 400.ms
+        timer.onFrame(t)
+        timer.spaceUp(t)
+        for (phaseMs in listOf(2_000, 7_000, 3_000)) {
+            t += phaseMs.ms
+            timer.spaceDown(t); timer.spaceUp(t + 30.ms)
+            assertTrue(timer.state is TimerState.Running, "a split, not a stop")
+        }
+        t += 1_500.ms
+        timer.spaceDown(t); timer.spaceUp(t)
+        settle()
+
+        val s = saved(session).single()
+        assertEquals(13_500, s.timeMs)
+        assertEquals(listOf("Cross" to 2_000L, "F2L" to 9_000L, "OLL" to 12_000L), s.splits.map { it.phase to it.offsetMs })
+        assertEquals(s.splits, timer.lastSolve?.splits)
+
+        // The correction editor's save replaces them.
+        timer.setSplits(listOf(io.github.pdesous4.cubetrace.core.model.Split("Cross", 2_100, edited = true))); settle()
+        assertEquals(listOf(2_100L), saved(session).single().splits.map { it.offsetMs })
+    }
+
     @Test fun `escape-style cancel discards a running solve`() = runBlocking {
         val session = setUp(SolveMode.PRACTICE)
         timer.press(t); t += 400.ms

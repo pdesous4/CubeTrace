@@ -230,22 +230,33 @@ keyword recognised ─▶ search back in buffer for the VAD speech onset ─▶ 
   - Optionally use the cube's gyro data to follow how the solver actually held it.
   - Pasted reconstructions (alg text) can also be animated.
 
-### 5.12 Camera / vision (stretch goal, Phase 9)
-> **Very ambitious.** This is a stretch goal, not a commitment. Nothing here gets built until v0.1 (Phase 6) ships, and each tier starts only if the previous one turned out solid. Smart cubes (§5.10) stay the reliable way to get moves and splits; the camera is the no-extra-hardware alternative.
+### 5.12 Camera / vision (Phase 9)
+> **The main goal after v0.1** (v0.1.0 shipped; the timer and stats were built quickly so the time goes here). Still ambitious: each tier starts only once the previous one is solid. Smart cubes (§5.10) stay the reliable way to get moves and splits; the camera is the no-extra-hardware alternative.
 
-Tiers, from easiest to hardest:
+Tiers, in build order (decided 2026-12-10). Tiers 2 and 3 are interchangeable: pick whichever looks more workable once tier 1 is done.
 
 | Tier | What it does | Difficulty |
 |---|---|---|
-| 1. Record solves | The webcam records each solve; the clip is saved with the solve and can be scrubbed for review or reconstruction | Easy |
-| 2. Scan the cube | Hold each face up to the camera before the solve; the stickers are read to verify the scramble was applied correctly and to show the state in 3D | Medium: grid detection is well known; colour calibration under real lighting is the fiddly part |
-| 3. Phase detection | Watch the solve and estimate when cross / F2L / OLL / PLL finish, writing `split` rows with `source = camera` | Hard: hands block the cube, motion blur, only ~3 faces visible. Expect approximate results that need the correction UI (§5.9) |
-| 4. Full move tracking | Video → move-by-move reconstruction | Research-level. Out of scope unless tiers 1–3 go unusually well |
+| 1. Scramble verification (live) | From any live feed, the solver shows each face (or turns the cube in view) during or before inspection; the stickers are read and compared with the scramble, flagging a mis-scramble before the solve starts. Also shows the scanned state in 3D | Medium: grid detection is well known; colour calibration under real lighting is the fiddly part |
+| 2. Live phase tracking | Watch the solve live and detect when cross / F2L / OLL / PLL finish (e.g. top face all one colour = OLL done), writing `split` rows with `source = camera` | Hard: hands block the cube, motion blur, only ~3 faces visible, and it must keep up on a laptop. Expect approximate results that need the correction UI (§5.9) |
+| 3. Reconstruction from uploaded video | Import a clip (ideally a 120–240 fps phone recording) plus the scramble → move-by-move reconstruction, exact phase splits, turn count, TPS, pauses and recognition vs execution time. The clip is saved with the solve and can be scrubbed alongside the moves | Very hard, but offline: no real-time limit, high fps, and a known starting state |
+| 4. Live full solve tracking | Track every move live; stats and the reconstruction are ready the moment the solve stops | Research-level: tier 3's accuracy at live speed on a user's PC |
 
 - **Layering:** camera capture and OpenCV processing live in `desktop/vision` behind a `CameraSource` interface, with a fake that replays recorded frames for tests. Colour classification and "six faces → cube state" are pure Kotlin in `core/vision` (RGB samples in), so they're unit-testable without OpenCV.
+- **Camera input (decided 2026-12-10):** three ways in, all feeding the same pipeline (it only sees timestamped frames):
+  1. **Webcam:** any camera device the OS exposes, with a camera picker in settings. Live.
+  2. **Phone as webcam:** works through existing phone-as-webcam apps (DroidCam, Iriun, Camo, Windows Phone Link) at no extra build cost, with much better image quality than most webcams. Live, but these apps top out around 30–60 fps (unverified; measure in Spike C), and USB is steadier than Wi-Fi.
+  3. **Dedicated high-fps USB camera** (e.g. AR0234 global-shutter modules, 1080p at 90 fps): live, for users who want it. Must be colour; the cheap 120 fps OV9281 modules are monochrome and can't read stickers.
+  - **Live vs afterwards (hybrid):** live analysis is limited by the user's PC more than by the camera (cubevision's live mode manages ~10–15 fps on a laptop). So live mode aims for what any PC can keep up with: start/stop from the hands and rough splits. For accuracy, the user can import a high-fps clip recorded with the phone's own camera app (120–240 fps) after the solve. It's processed in seconds and replaces the rough splits with exact ones (`source = camera`, still editable).
+  - **Later, maybe:** a built-in phone page (the desktop app serves a local web page, paired by QR code on the same Wi-Fi). Open questions: browsers only allow the camera over HTTPS (a self-signed cert shows a warning, iOS Safari is awkward), and phone browsers usually cap capture at 30 fps (sometimes 60) while fast turning wants 60–120 fps. Decide after tier 2 shows what frame rate the model needs; a native phone app may be the better answer.
 - **Storage:** clips are files in the data dir (`videos/<solve id>.mp4`), referenced by a new `solve_video` table (`solve_id`, `path`, `offset_ms` to line up with the timer, timestamps) added as a migration. Deleting a solve soft-deletes the row; files are cleaned up separately.
 - **Timing:** align video frames to the timer's `nanoTime` the same way audio does (§5.9), with a measured camera latency.
 - **Privacy:** recording is off by default and fully local.
+- **Improving the model (decided 2026-12-10):** no full "train the model" option for users. Training is too heavy for most PCs, the training stack (Python/PyTorch) is never shipped, per-user models can't be reproduced when someone reports a bug, and one user's data barely helps. Instead:
+  1. **Calibration** (tier 1): a short step (show each face once) adapts to the user's lighting, camera and sticker colours. No training.
+  2. **Corrections become labels, stored locally:** every split or move the user fixes in the correction UI is saved as a labelled example (clip reference + frame range + corrected value + model version). Same idea as §5.14's "Later". These are the cases the model got wrong, so they're the most valuable data.
+  3. **Opt-in sharing:** a "help improve CubeTrace" action exports the user's clips and labels as a file they can send or attach to a GitHub issue (later: upload to the phase-2 server). Clearly opt-in, never automatic, and it shows exactly what will be shared, since clips can show hands, faces and rooms. Patrick retrains the shared model and ships it in the next release. Collecting data is expected to be the bottleneck, more than compute.
+  4. **Maybe later, light personalization:** retrain only a tiny part on-device (e.g. the final colour classifier) from the user's own corrections: seconds on a CPU, doable in Kotlin. Only if calibration turns out not to be enough.
 
 ### 5.13 Settings
 Arm delay, inspection on/off (practice; comp always on), cue sounds, timer precision, distraction-free mode (separately for practice and comp), include retries in stats (default off), theme, keyboard shortcuts, split keywords, audio device, default cube.
@@ -370,13 +381,14 @@ Roughly in priority order:
 - Virtual cube (keyboard controls).
 - Themes, custom layout and full keyboard shortcuts.
 
-### Phase 9: Camera / vision (stretch goal, very ambitious)
-Only after v0.1 ships. Each tier is its own go/no-go decision (see §5.12).
-- [ ] **Spike C, camera:** JavaCV opens the webcam and shows a live feed in a Compose window; measure frame latency.
-- [ ] Tier 1: record a clip per solve (`solve_video` migration); playback with a scrubber in the solve detail view.
-- [ ] Tier 2: face scanning with a sticker-grid overlay, a colour calibration step, scramble verification, 3D preview of the scanned state.
-- [ ] Tier 3 (stretch): phase detection → `camera` splits. Record and label solves, train a small model in PyTorch, export to ONNX, run it with ONNX Runtime.
-- Tier 4 (full move tracking): not planned.
+### Phase 9: Camera / vision (main goal after v0.1)
+v0.1 has shipped. Each tier is its own go/no-go decision (see §5.12). Tiers 2 and 3 can be built in either order.
+- [ ] **Spike C, camera:** JavaCV opens the webcam and shows a live feed in a Compose window; measure frame latency. Also try a phone through a phone-as-webcam app (DroidCam or Iriun) and compare its fps and latency with a webcam.
+- [ ] Tier 1, scramble verification (live): camera picker, sticker-grid overlay, a colour calibration step, read the faces → cube state, compare with the scramble's expected state, 3D preview of the scanned state.
+- [ ] Tier 2, live phase tracking: detect cross / F2L / OLL / PLL ends → `camera` splits, editable afterwards. Record and label solves, train a small model in PyTorch, export to ONNX, run it with ONNX Runtime.
+- [ ] Tier 3, reconstruction from uploaded video: import a clip + scramble → moves, exact splits and per-solve stats (turns, TPS, pauses, recognition vs execution); `solve_video` migration; playback with a scrubber synced to the moves; replaces tier 2's rough splits.
+- [ ] Tier 4, live full solve tracking: tier 3 at live speed, with the reconstruction and stats ready when the solve stops.
+- [ ] Model improvement loop (alongside tiers 2–4, see §5.12): save corrections as local labels; opt-in export of clips + labels; retrain and ship the model with releases. Light on-device personalization only if calibration isn't enough.
 
 ---
 
@@ -389,7 +401,7 @@ Only after v0.1 ships. Each tier is its own go/no-go decision (see §5.12).
 | Timer | State machine tests with a fake clock (arm delay, inspection +2/DNF edges at 15.00 s / 17.00 s) |
 | Audio | Offline tests on recorded `.wav` fixtures: keyword detected, onset within ±30 ms, clacks rejected |
 | Smart cube | Recorded BLE packet logs → expected moves; recorded solves → expected CFOP splits |
-| Vision | Pure colour classification tests in `core`; recorded frame/clip fixtures → expected face colours and (tier 3) expected splits within a tolerance |
+| Vision | Pure colour classification tests in `core`; recorded frame/clip fixtures → expected face colours (tier 1), expected splits within a tolerance (tier 2) and expected move sequences (tiers 3–4) |
 | Cube model | Move application, inverse, and scramble + solution = solved |
 | Storage | Migration tests (v1 database → latest) |
 | UI | Light: a few screenshot or smoke tests; mostly manual |
@@ -455,4 +467,4 @@ CubeTrace/
 6. ~~Split phases~~: **presets plus custom phases per session** (decided 2026-12-09). Splits match phases by position.
 7. **Vosk model:** bundled vs downloaded on first use.
 8. ~~CLAUDE.md~~: updated to the local-first plan. `CLAUDE.local.md` is private; Patrick updates it.
-9. **Vision scope:** how far to take Phase 9 (added 2026-12-03 as a very ambitious stretch goal). Decide after Spike C and tier 1.
+9. ~~Vision scope~~: four tiers in order: live scramble verification, live phase tracking, reconstruction from uploaded video, live full tracking (decided 2026-12-10, §5.12). Each tier is still a go/no-go once the previous one is solid.

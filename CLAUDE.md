@@ -31,4 +31,4 @@ Open-source (GPL-3.0) local-first desktop app for Rubik's cube solvers: a timer,
 
 ## Working with the user
 - Ask about big decisions (platform, stack, scope) before building. Don't jump straight to code.
-- Git is local only; the user pushes. Never add Co-Authored-By or other AI attribution to commits.
+- Git is local only; the user pushes.

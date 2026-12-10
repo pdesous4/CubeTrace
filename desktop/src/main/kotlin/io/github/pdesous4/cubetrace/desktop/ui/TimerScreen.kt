@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -169,22 +168,22 @@ private fun CalibrationBanner(state: AppState) {
         }
         return
     }
-    val step = run.step
+    (val category, val sessionId, val needed) = run.step
     Surface(Modifier.fillMaxWidth().padding(bottom = 12.dp), color = colors.secondaryContainer, shape = MaterialTheme.shapes.medium) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 val stepOf = if (run.steps.size > 1) " · step ${run.index + 1} of ${run.steps.size}" else ""
-                if (current?.id == step.sessionId) {
+                if (current?.id == sessionId) {
                     Text(
-                        "Calibration: ${Categories.name(step.category)}$stepOf · ${run.progress(counts)}/${step.needed} solves",
+                        "Calibration: ${Categories.name(category)}$stepOf · ${run.progress(counts)}/$needed solves",
                         fontWeight = FontWeight.Medium,
                     )
-                    Text(Calibration.instruction(step.category), style = MaterialTheme.typography.bodySmall)
+                    Text(Calibration.instruction(category), style = MaterialTheme.typography.bodySmall)
                 } else {
                     Text("Calibration paused$stepOf: this isn't the calibration session.", fontWeight = FontWeight.Medium)
                 }
             }
-            if (current?.id != step.sessionId) TextButton(onClick = state::enterCalibrationStep) { Text("Resume") }
+            if (current?.id != sessionId) TextButton(onClick = state::enterCalibrationStep) { Text("Resume") }
             else TextButton(onClick = state::nextCalibrationStep) { Text(if (run.index + 1 < run.steps.size) "Skip step" else "Finish") }
             TextButton(onClick = state::stopCalibration) { Text("Stop") }
         }
@@ -229,8 +228,8 @@ private fun TimeDisplay(timer: TimerController, decimals: Int, hideRunning: Bool
         }
         s is TimerState.Running -> if (hideRunning) "solving" else formatTime(truncateMs(timer.elapsedMs, decimals), decimals).dropLast(decimals - 1)
         s is TimerState.Stopped -> timer.lastSolve?.takeIf { it.timeMs == s.result.timeMs }
-            ?.let { formatSolve(it.timeMs, it.penalty, decimals) } ?: formatSolve(s.result.timeMs, s.result.penalty, decimals)
-        else -> timer.lastSolve?.let { formatSolve(it.timeMs, it.penalty, decimals) } ?: formatTime(0L, decimals)
+            ?.let { (val timeMs, val penalty) -> formatSolve(timeMs, penalty, decimals) } ?: formatSolve(s.result.timeMs, s.result.penalty, decimals)
+        else -> timer.lastSolve?.let { (val timeMs, val penalty) -> formatSolve(timeMs, penalty, decimals) } ?: formatTime(0L, decimals)
     }
     val color = when {
         s is TimerState.Armed -> ArmedColor
@@ -281,7 +280,7 @@ private fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<C
     val phaseNames = phaseNamesFor(last, timer.phases)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         SingleChoiceSegmentedButtonRow {
-            listOf(Penalty.OK to "OK", Penalty.PLUS2 to "+2", Penalty.DNF to "DNF").forEachIndexed { i, (p, label) ->
+            listOf(Penalty.OK to "OK", Penalty.PLUS2 to "+2", Penalty.DNF to "DNF").forEachIndexed { i, [p, label] ->
                 SegmentedButton(
                     selected = last.penalty == p,
                     onClick = { timer.setPenalty(p) },
@@ -344,12 +343,12 @@ private fun PracticePanel(summary: Summary?, solves: List<Solve>, decimals: Int)
     HorizontalDivider()
     Row { Text("", Modifier.weight(1f)); Header("current"); Header("best") }
     for (label in listOf("mo3", "ao5", "ao12", "ao50", "ao100")) {
-        val row = summary.average(label) ?: continue
-        if (row.size > summary.count) continue
+        (val size, val current, val best) = summary.average(label) ?: continue
+        if (size > summary.count) continue
         Row {
             Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Value(formatTime(row.current, decimals))
-            Value(formatTime(row.best, decimals), MaterialTheme.colorScheme.primary)
+            Value(formatTime(current, decimals))
+            Value(formatTime(best, decimals), MaterialTheme.colorScheme.primary)
         }
     }
     HorizontalDivider()
@@ -373,10 +372,10 @@ private fun CompPanel(state: AppState, rounds: List<CompRoundWithSolves>, decima
     val finished = rounds.filter { it.resultMs(decimals) != null }
     val roundNumber = rounds.count { it.round.abandonedAt == null && !it.round.isOpen } + 1
     Text("Round $roundNumber · solve ${(open?.solves?.size ?: 0) + 1}/$COMP_ROUND_SIZE", style = MaterialTheme.typography.titleSmall)
-    open?.solves?.forEachIndexed { i, s ->
+    open?.solves?.forEachIndexed { i, (val timeMs, val penalty) ->
         Row {
             Text("${i + 1}.", Modifier.width(32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(formatSolve(s.timeMs, s.penalty, decimals), fontFamily = FontFamily.Monospace)
+            Text(formatSolve(timeMs, penalty, decimals), fontFamily = FontFamily.Monospace)
         }
     }
     if (open != null && open.solves.isNotEmpty()) {
@@ -514,7 +513,7 @@ private fun PbBurst(event: PbEvent, decimals: Int, onFinished: () -> Unit) {
     val id = event.id
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        progress.animateTo(1f, tween(durationMillis = 2600, easing = LinearEasing))
+        progress.animateTo(1f, tween(durationMillis = 3600, easing = LinearEasing))
         onFinished()
     }
     // Plays once: leaving the screen (holding space, Esc, another tab) ends it rather than replaying it later.
@@ -561,7 +560,9 @@ private fun PbBurst(event: PbEvent, decimals: Int, onFinished: () -> Unit) {
                         color = if (scope == PbScope.CATEGORY) PbGold else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        items.joinToString("  ·  ") { "${pbLabel(it.label)} ${formatTime(it.valueMs, decimals)}" },
+                        items.joinToString("  ·  ") { (val label, val valueMs) ->
+                            "${pbLabel(label)} ${formatTime(
+                                valueMs, decimals)}" },
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurface,
                     )

@@ -31,7 +31,7 @@ class SqlRepositoriesTest {
     @Test fun `sessions keep their category, which can be changed`() = runBlocking {
         val main = sessions.create("Main", "333")
         val f2l = sessions.create("F2L", "333", "f2l")
-        assertEquals(listOf(Categories.FULL, "f2l"), sessions.observeAll().first().map { it.category })
+        assertEquals(listOf("f2l", Categories.FULL), sessions.observeAll().first().map { it.category })
         sessions.setCategory(f2l.id, "ZBLL")
         assertEquals("ZBLL", sessions.get(f2l.id)?.category)
         assertEquals(Categories.FULL, sessions.get(main.id)?.category)
@@ -67,14 +67,14 @@ class SqlRepositoriesTest {
         assertEquals(mapOf(a.id to 1, b.id to 1), solves.observeCounts().first())
     }
 
-    @Test fun `sessions are created in order, renamed, reordered and soft deleted`() = runBlocking {
+    @Test fun `sessions are listed newest first, renamed, reordered and soft deleted`() = runBlocking {
         val a = sessions.create("Main", "333")
         val b = sessions.create("OH", "333oh")
-        assertEquals(listOf("Main", "OH"), sessions.observeAll().first().map { it.name })
+        assertEquals(listOf("OH", "Main"), sessions.observeAll().first().map { it.name })
 
         sessions.rename(a.id, "3x3")
-        sessions.reorder(listOf(b.id, a.id))
-        assertEquals(listOf("OH", "3x3"), sessions.observeAll().first().map { it.name })
+        sessions.reorder(listOf(a.id, b.id))
+        assertEquals(listOf("3x3", "OH"), sessions.observeAll().first().map { it.name })
 
         sessions.delete(b.id)
         assertEquals(listOf("3x3"), sessions.observeAll().first().map { it.name })
@@ -85,6 +85,14 @@ class SqlRepositoriesTest {
         sessions.restore(b.id)
         assertEquals(2, sessions.observeAll().first().size)
         assertTrue(sessions.observeDeleted().first().isEmpty())
+    }
+
+    @Test fun `a new session goes on top even after a manual reorder`() = runBlocking {
+        val a = sessions.create("A", "333")
+        val b = sessions.create("B", "333")
+        sessions.reorder(listOf(a.id, b.id))
+        sessions.create("C", "333")
+        assertEquals(listOf("C", "A", "B"), sessions.observeAll().first().map { it.name })
     }
 
     @Test fun `deleted sessions list newest first and keep their solves`() = runBlocking {

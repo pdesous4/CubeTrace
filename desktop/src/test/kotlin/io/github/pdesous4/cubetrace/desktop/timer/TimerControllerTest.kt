@@ -5,6 +5,8 @@ import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.SolveMode
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.core.scramble.Scrambler
+import io.github.pdesous4.cubetrace.core.stats.NewPb
+import io.github.pdesous4.cubetrace.core.stats.PbScope
 import io.github.pdesous4.cubetrace.core.timer.TimerState
 import io.github.pdesous4.cubetrace.desktop.AppContainer
 import io.github.pdesous4.cubetrace.desktop.data.Databases
@@ -61,6 +63,36 @@ class TimerControllerTest {
     }
 
     private suspend fun saved(session: SessionInfo) = container.solves.observeSession(session.id).first()
+
+    @Test fun `PBs are told apart as session only or for the whole category`() = runBlocking {
+        val old = container.sessions.create("Old", "333")
+        timer.bind(old, SolveMode.PRACTICE, AppSettings())
+        settle()
+        solve(10_000)
+        solve(10_500)
+
+        val session = container.sessions.create("New", "333")
+        timer.bind(session, SolveMode.PRACTICE, AppSettings())
+        settle()
+        fun singles() = timer.pbEvent?.pbs.orEmpty().filter { it.label == "single" }
+
+        solve(13_000)
+        assertTrue(singles().isEmpty(), "nothing to beat in the session yet, and slower than the category")
+        solve(12_000)
+        assertEquals(listOf(NewPb("single", 12_000.0, PbScope.SESSION)), singles(), "beats the session, not the category")
+        solve(9_000)
+        assertEquals(listOf(NewPb("single", 9_000.0, PbScope.CATEGORY)), singles(), "beats every 3x3 session")
+        assertEquals("3x3", timer.pbEvent?.categoryLabel)
+
+        // Another category doesn't count: a 3x3 F2L session's PB is only measured against F2L.
+        val f2l = container.sessions.create("F2L", "333", "f2l")
+        timer.bind(f2l, SolveMode.PRACTICE, AppSettings())
+        settle()
+        solve(5_000)
+        solve(4_000)
+        assertEquals(listOf(NewPb("single", 4_000.0, PbScope.CATEGORY)), singles())
+        assertEquals("3x3 · F2L", timer.pbEvent?.categoryLabel)
+    }
 
     @Test fun `a practice solve is saved with its scramble`() = runBlocking {
         val session = setUp(SolveMode.PRACTICE)

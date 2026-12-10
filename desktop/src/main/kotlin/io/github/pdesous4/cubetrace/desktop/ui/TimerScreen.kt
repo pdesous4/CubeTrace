@@ -13,7 +13,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.key
-import io.github.pdesous4.cubetrace.core.stats.NewPb
+import io.github.pdesous4.cubetrace.core.stats.PbScope
+import io.github.pdesous4.cubetrace.desktop.timer.PbEvent
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -126,7 +127,7 @@ fun TimerScreen(state: AppState) {
                     }
                 }
                 val pb = timer.pbEvent
-                if (!active && pb != null) key(pb.id) { PbBurst(pb.pbs, settings.decimals, onFinished = { timer.dismissPbEvent(pb.id) }, id = pb.id) }
+                if (!active && pb != null) key(pb.id) { PbBurst(pb, settings.decimals, onFinished = { timer.dismissPbEvent(pb.id) }) }
             }
             if (!active) timer.scramble?.svg?.let { ScrambleImage(it) }
         }
@@ -462,10 +463,12 @@ private fun RoundSlot(number: Int, solve: Solve?, isNext: Boolean, decimals: Int
 
 /**
  * A short celebration when a saved solve sets a PB: particles burst from the time and a badge
- * names what was beaten. Plays once (about 2.6 s), then calls [onFinished]. [id] seeds the particles.
+ * names what was beaten: category PBs (all sessions of the category) first, then session-only ones.
+ * Plays once (about 2.6 s), then calls [onFinished].
  */
 @Composable
-private fun PbBurst(pbs: List<NewPb>, decimals: Int, onFinished: () -> Unit, id: Long) {
+private fun PbBurst(event: PbEvent, decimals: Int, onFinished: () -> Unit) {
+    val id = event.id
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         progress.animateTo(1f, tween(durationMillis = 2600, easing = LinearEasing))
@@ -504,11 +507,23 @@ private fun PbBurst(pbs: List<NewPb>, decimals: Int, onFinished: () -> Unit, id:
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text("NEW PB", color = PbGold, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-            Text(
-                pbs.joinToString("  ·  ") { "${pbLabel(it.label)} ${formatTime(it.valueMs, decimals)}" },
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            for (scope in listOf(PbScope.CATEGORY, PbScope.SESSION)) {
+                val items = event.pbs.filter { it.scope == scope }
+                if (items.isEmpty()) continue
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (scope == PbScope.CATEGORY) "Category PB · ${event.categoryLabel}" else "Session PB",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (scope == PbScope.CATEGORY) PbGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        items.joinToString("  ·  ") { "${pbLabel(it.label)} ${formatTime(it.valueMs, decimals)}" },
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
         }
     }
 }

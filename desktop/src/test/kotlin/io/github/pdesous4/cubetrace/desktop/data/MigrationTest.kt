@@ -31,7 +31,34 @@ class MigrationTest {
         val sessions = SqlSessionRepository(Databases.open(file), io = Dispatchers.Unconfined)
         assertEquals(listOf("Main" to Categories.FULL), sessions.observeAll().first().map { it.name to it.category })
         sessions.create("F2L", "333", "f2l")
-        assertEquals(CubeTraceDatabase.Schema.version, 2L)
+        assertEquals(3L, CubeTraceDatabase.Schema.version)
+    }
+
+    @Test fun `a v2 database lists sessions newest first`() = runBlocking {
+        val file = Files.createTempDirectory("cubetrace-migration-v2").resolve("cubetrace.db")
+        JdbcSqliteDriver("jdbc:sqlite:$file").use { v2 ->
+            v2.execute(null, """
+                CREATE TABLE session (
+                    id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, event TEXT NOT NULL, sort_order INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER,
+                    category TEXT NOT NULL DEFAULT 'full'
+                )
+            """.trimIndent(), 0)
+            // Old order is oldest first. "Imp A" and "Imp B" came from one import in the same millisecond.
+            v2.execute(null, """
+                INSERT INTO session (id, name, event, sort_order, created_at, updated_at) VALUES
+                ('s1', 'Oldest', '333', 0, 100, 100),
+                ('s2', 'Imp A', '333', 1, 200, 200),
+                ('s3', 'Imp B', '333', 2, 200, 200),
+                ('s4', 'Newest', '222', 3, 300, 300)
+            """.trimIndent(), 0)
+            v2.execute(null, "PRAGMA user_version = 2", 0)
+        }
+
+        val sessions = SqlSessionRepository(Databases.open(file), io = Dispatchers.Unconfined)
+        assertEquals(listOf("Newest", "Imp B", "Imp A", "Oldest"), sessions.observeAll().first().map { it.name })
+        sessions.create("Fresh", "333")
+        assertEquals("Fresh", sessions.observeAll().first().first().name)
     }
 
     @Test fun `data from before the rename moves to the new folder and file names`() {

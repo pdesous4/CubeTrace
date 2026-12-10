@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.SolveMode
+import io.github.pdesous4.cubetrace.core.model.sessionGroupKey
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.desktop.AppState
 import io.github.pdesous4.cubetrace.desktop.EVENTS
@@ -196,6 +197,7 @@ private fun SessionSidebar(state: AppState) {
     val current by state.currentSession.collectAsState()
     val counts by state.sessionCounts.collectAsState()
     val view by state.statsView.collectAsState()
+    val settings by state.settings.collectAsState()
     var creating by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SessionInfo?>(null) }
     var deleting by remember { mutableStateOf<SessionInfo?>(null) }
@@ -209,15 +211,19 @@ private fun SessionSidebar(state: AppState) {
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp)) {
             groupSessions(sessions).forEach { group ->
-                item(key = "header-${group.sessions.first().event}-${group.sessions.first().category}") {
-                    Text(
-                        group.label,
-                        Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                val first = group.sessions.first()
+                val groupKey = sessionGroupKey(first.event, first.category)
+                val collapsed = groupKey in settings.collapsedGroups
+                item(key = "header-$groupKey") {
+                    GroupHeader(
+                        label = group.label,
+                        collapsed = collapsed,
+                        hasCurrent = group.sessions.any { it.id == current?.id },
+                        count = group.sessions.sumOf { counts[it.id] ?: 0 },
+                        onToggle = { state.toggleGroup(groupKey) },
                     )
                 }
-                val first = group.sessions.first()
+                if (collapsed) return@forEach
                 if (state.screen.showsStatsScope && group.sessions.size > 1) {
                     item(key = "all-${first.event}-${first.category}") {
                         val inGroup = current?.let { it.event == first.event && it.category == first.category } == true
@@ -282,6 +288,33 @@ private fun SessionSidebar(state: AppState) {
             confirmButton = { TextButton(onClick = { state.deleteSession(s.id); deleting = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/**
+ * A sidebar group's header: click to collapse or expand it. Collapsed, it shows the group's solve
+ * count, and its label is highlighted when the current session is hidden inside.
+ */
+@Composable
+private fun GroupHeader(label: String, collapsed: Boolean, hasCurrent: Boolean, count: Int, onToggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(6.dp))
+            .clickable(onClickLabel = if (collapsed) "Expand group" else "Collapse group", onClick = onToggle)
+            .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(if (collapsed) "▸" else "▾", Modifier.width(16.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        Text(
+            label,
+            Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (collapsed && hasCurrent) colors.primary else colors.onSurfaceVariant,
+            fontWeight = if (collapsed && hasCurrent) FontWeight.SemiBold else null,
+        )
+        if (collapsed) Text("$count", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = colors.onSurfaceVariant)
     }
 }
 

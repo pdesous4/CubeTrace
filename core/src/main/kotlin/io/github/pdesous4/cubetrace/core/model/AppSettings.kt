@@ -6,6 +6,9 @@ import kotlinx.serialization.json.JsonObject
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** Identifies a sidebar group (sessions with the same event and category), e.g. "333|f2l". */
+fun sessionGroupKey(event: String, category: String): String = "$event|$category"
+
 /** What the stats screens cover: the current session, or every session with its event and category. */
 enum class StatsScope { SESSION, ALL }
 
@@ -36,6 +39,8 @@ data class AppSettings(
     val statsScope: StatsScope = StatsScope.SESSION,
     /** Write a JSON backup on launch if the last one is over a day old. */
     val autoBackup: Boolean = true,
+    /** Session sidebar groups the user collapsed, by [sessionGroupKey]. */
+    val collapsedGroups: Set<String> = emptySet(),
 ) {
     init {
         require(armDelayMs in 300..550) { "armDelayMs must be 300..550" }

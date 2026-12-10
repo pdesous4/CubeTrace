@@ -1,7 +1,25 @@
 package io.github.pdesous4.cubetrace.core.stats
 
+/**
+ * What a PB was beaten against: the solve's own session, or every session of its category
+ * (same event and category, the pool of the "All" stats). A category PB is a session PB too.
+ */
+enum class PbScope { SESSION, CATEGORY }
+
 /** A personal best set by the newest solve: a single, or an average whose window ends on it. */
-data class NewPb(val label: String, val valueMs: Double)
+data class NewPb(val label: String, val valueMs: Double, val scope: PbScope = PbScope.SESSION)
+
+/**
+ * A solve's PBs for display: every category PB, plus the session PBs they don't already cover.
+ * A session PB is covered when the category one has the same kind and value; it can differ when
+ * the category's newest window mixes in solves from other sessions.
+ */
+fun combinePbs(session: List<NewPb>, category: List<NewPb>): List<NewPb> {
+    val cat = category.map { it.copy(scope = PbScope.CATEGORY) }
+    val own = session.map { it.copy(scope = PbScope.SESSION) }
+        .filter { s -> cat.none { it.label == s.label && kotlin.math.abs(it.valueMs - s.valueMs) < PB_EPSILON_MS } }
+    return cat + own
+}
 
 /**
  * Rolling sums drift by float rounding, so a fresh mean can differ from an equal earlier one

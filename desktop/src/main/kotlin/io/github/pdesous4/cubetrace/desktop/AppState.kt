@@ -19,6 +19,7 @@ import io.github.pdesous4.cubetrace.core.model.ModeRules
 import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.newId
+import io.github.pdesous4.cubetrace.core.model.sessionGroupKey
 import io.github.pdesous4.cubetrace.core.repo.DeletedSession
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.core.sample.sampleSession
@@ -131,8 +132,11 @@ data class SessionStats(
 class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     var screen by mutableStateOf(Screen.TIMER)
 
-    // sessionStats is declared below; the lambda only reads it after construction.
-    val timer = TimerController(container, ScrambleQueue(TNoodleScrambler(), scope), scope, currentStats = { sessionStats.value })
+    // The stats flows are declared below; the lambda only reads them after construction.
+    val timer = TimerController(
+        container, ScrambleQueue(TNoodleScrambler(), scope), scope,
+        cachedStats = { listOfNotNull(sessionStats.value, stats.value) },
+    )
 
     /** Import, export and backups. */
     val data = ImportExport(container)
@@ -353,8 +357,15 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     fun createSession(name: String, event: String, category: String = Categories.FULL) {
         scope.launch {
             val s = container.sessions.create(name.trim().ifEmpty { eventName(event) }, event, Categories.normalize(category))
-            container.settings.update { it.copy(currentSessionId = s.id) }
+            // Open its group in the sidebar, so the new session isn't hidden in a collapsed one.
+            val key = sessionGroupKey(s.event, s.category)
+            container.settings.update { it.copy(currentSessionId = s.id, collapsedGroups = it.collapsedGroups - key) }
         }
+    }
+
+    /** Collapses or expands a sidebar group (sessions with the same event and category). */
+    fun toggleGroup(key: String) = updateSettings {
+        it.copy(collapsedGroups = if (key in it.collapsedGroups) it.collapsedGroups - key else it.collapsedGroups + key)
     }
 
     fun renameSession(id: String, name: String) {

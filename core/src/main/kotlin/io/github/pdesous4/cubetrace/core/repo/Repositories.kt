@@ -38,6 +38,7 @@ interface SessionRepository {
 
     suspend fun get(id: String): SessionInfo?
 
+    /** Adds a session at the top of the list (newest first). */
     suspend fun create(name: String, event: String, category: String = Categories.FULL): SessionInfo
 
     suspend fun rename(id: String, name: String)

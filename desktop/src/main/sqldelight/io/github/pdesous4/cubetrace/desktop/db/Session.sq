@@ -27,8 +27,9 @@ selectById:
 SELECT id, name, event, sort_order, category FROM session
 WHERE id = ? AND deleted_at IS NULL;
 
-nextSortOrder:
-SELECT COALESCE(MAX(sort_order), -1) + 1 FROM session WHERE deleted_at IS NULL;
+-- New sessions go on top of the list (newest first), so they take a sort order below every other.
+topSortOrder:
+SELECT COALESCE(MIN(sort_order), 1) - 1 FROM session WHERE deleted_at IS NULL;
 
 insert:
 INSERT INTO session (id, name, event, category, sort_order, created_at, updated_at)

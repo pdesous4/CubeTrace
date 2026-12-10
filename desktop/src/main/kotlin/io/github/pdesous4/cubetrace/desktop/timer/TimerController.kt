@@ -23,7 +23,10 @@ import io.github.pdesous4.cubetrace.core.stats.SolveFilter
 import io.github.pdesous4.cubetrace.core.stats.beatsRounds
 import io.github.pdesous4.cubetrace.core.stats.newPbs
 import io.github.pdesous4.cubetrace.core.stats.summarize
+import io.github.pdesous4.cubetrace.core.model.Categories
+import io.github.pdesous4.cubetrace.core.stats.combinePbs
 import io.github.pdesous4.cubetrace.desktop.SessionStats
+import io.github.pdesous4.cubetrace.desktop.eventName
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,8 +41,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The PBs one saved solve set. [id] changes per event so the celebration restarts. */
-data class PbEvent(val id: Long, val pbs: List<NewPb>)
+/**
+ * The PBs one saved solve set, session and category ones (see [PbScope]). [categoryLabel] names
+ * the category, e.g. "3x3" or "3x3 · PLL". [id] changes per event so the celebration restarts.
+ */
+data class PbEvent(val id: Long, val pbs: List<NewPb>, val categoryLabel: String)
 
 /**
  * Connects the pure [TimerStateMachine] to keys, the clock, scrambles and storage.
@@ -50,8 +56,11 @@ class TimerController(
     private val scrambles: ScrambleQueue,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
-    /** The stats already computed for the current session and mode, reused as the "before" side of PB checks. */
-    private val currentStats: () -> SessionStats? = { null },
+    /**
+     * Stats already computed by the screens (the session's, and the category's when shown), reused
+     * as the "before" side of PB checks when they cover exactly the same solves.
+     */
+    private val cachedStats: () -> List<SessionStats> = { emptyList() },
 ) {
     private val machine = TimerStateMachine()
 
@@ -280,8 +289,16 @@ class TimerController(
         val decimals = settings.decimals
         val epoch = ++pbEpoch
         scope.launch {
-            val (prior, solve, completed) = saveLock.withLock {
+            val (history, solve, completed) = saveLock.withLock {
                 val prior = container.solves.observeSession(session.id).first()
+                // The category: every session with this event and category, like the "All" stats.
+                val groupIds = container.sessions.observeAll().first()
+                    .filter { it.event == session.event && it.category == session.category }.map { it.id }
+                val history = if (groupIds.size > 1) {
+                    History(prior, groupIds, container.solves.observeSessions(groupIds).first())
+                } else {
+                    History(prior, listOf(session.id), prior)
+                }
                 val roundId = if (mode == SolveMode.COMP) container.rounds.openOrStart(session.id, session.event).id else null
                 val solve = Solve(
                     timeMs = timeMs, penalty = penalty, solvedAt = clock(), scramble = scrambleText,
@@ -293,41 +310,54 @@ class TimerController(
                     container.rounds.complete(roundId)
                     completed = true
                 }
-                Triple(prior, solve, completed)
+                Triple(history, solve, completed)
             }
             // The user may have switched session or mode meanwhile; the solve is saved but isn't theirs to edit here.
             if (this@TimerController.session?.id != session.id || this@TimerController.mode != mode) return@launch
             lastSolve = solve
             // Off the UI thread like the stats, in case the before-summary has to be computed.
             val pbs = withContext(Dispatchers.Default) {
-                findPbs(session.id, prior, solve, filter, decimals, if (completed) solve.roundId else null)
+                val roundId = if (completed) solve.roundId else null
+                val own = findPbs(listOf(session.id), history.session, solve, filter, decimals, roundId)
+                val category = if (history.categoryIds.size > 1) {
+                    findPbs(history.categoryIds, history.category, solve, filter, decimals, roundId)
+                } else {
+                    own // the session is the whole category
+                }
+                combinePbs(own, category)
             }
-            if (pbs.isNotEmpty() && pbEpoch == epoch) pbEvent = PbEvent(++pbCounter, pbs)
+            if (pbs.isNotEmpty() && pbEpoch == epoch) pbEvent = PbEvent(++pbCounter, pbs, categoryLabel(session))
         }
         loadNextScramble()
     }
 
+    /** Solves before a save: the session's, and its category's ([categoryIds], merged by date). */
+    private data class History(val session: List<Solve>, val categoryIds: List<String>, val category: List<Solve>)
+
+    private fun categoryLabel(s: SessionInfo): String =
+        if (s.category == Categories.FULL) eventName(s.event) else "${eventName(s.event)} · ${Categories.name(s.category)}"
+
     /**
-     * The PBs [solve] set. Practice checks singles and rolling averages of the mode's stats.
-     * Comp checks singles and round ao5s, since its consecutive solves span rounds and
-     * a rolling average across them isn't a round result. [completedRoundId] is set when
-     * [solve] finished its round.
+     * The PBs [solve] set against [prior], the earlier solves of [sessionIds] in date order.
+     * Practice checks singles and rolling averages of the mode's stats. Comp checks singles and
+     * round ao5s, since its consecutive solves span rounds and a rolling average across them
+     * isn't a round result. [completedRoundId] is set when [solve] finished its round.
      */
     private suspend fun findPbs(
-        sessionId: String, prior: List<Solve>, solve: Solve, filter: SolveFilter, decimals: Int, completedRoundId: String?,
+        sessionIds: List<String>, prior: List<Solve>, solve: Solve, filter: SolveFilter, decimals: Int, completedRoundId: String?,
     ): List<NewPb> {
         val pbs = mutableListOf<NewPb>()
         if (filter.matches(solve)) {
             val counted = filter.apply(prior)
-            // Reuse the screen's summary when it covers exactly these solves; otherwise compute it.
-            val before = currentStats()?.takeIf { it.decimals == decimals && it.solves == counted }?.summary
+            // Reuse a screen's summary when it covers exactly these solves; otherwise compute it.
+            val before = cachedStats().firstOrNull { it.decimals == decimals && it.solves == counted }?.summary
                 ?: summarize(counted, decimals)
             val labels = if (solve.mode == SolveMode.COMP) setOf("single") else null
             pbs += newPbs(before, solve.countedMs(decimals), labels)
         }
         if (completedRoundId != null) {
             val byRound = (prior + solve).groupBy { it.roundId }
-            val results = container.rounds.observeSession(sessionId).first()
+            val results = container.rounds.observeSessions(sessionIds).first()
                 .map { r -> r.id to CompRoundWithSolves(r, byRound[r.id].orEmpty()).resultMs(decimals) }
             val finished = results.firstOrNull { it.first == completedRoundId }?.second
             val earlier = results.filter { it.first != completedRoundId }.mapNotNull { it.second }

@@ -46,6 +46,22 @@ class NewPbTest {
         assertTrue(pbCount > 20, "the sample should set a fair number of PBs")
     }
 
+    @Test fun `category PBs cover session PBs of the same kind and value`() {
+        val session = listOf(NewPb("single", 9_000.0), NewPb("ao5", 11_000.0), NewPb("ao12", 12_000.0))
+        // ao5 differs: the category window mixed in another session's solves.
+        val category = listOf(NewPb("single", 9_000.0), NewPb("ao5", 11_500.0))
+        assertEquals(
+            listOf(
+                NewPb("single", 9_000.0, PbScope.CATEGORY),
+                NewPb("ao5", 11_500.0, PbScope.CATEGORY),
+                NewPb("ao5", 11_000.0, PbScope.SESSION),
+                NewPb("ao12", 12_000.0, PbScope.SESSION),
+            ),
+            combinePbs(session, category),
+        )
+        assertTrue(combinePbs(emptyList(), emptyList()).isEmpty())
+    }
+
     @Test fun `round results honour the precision setting`() {
         val round = io.github.pdesous4.cubetrace.core.model.CompRound("r", "s", "333", 0, completedAt = 1)
         val five = listOf(10_009L, 10_009, 10_009, 10_009, 10_009).map { solve(it) }

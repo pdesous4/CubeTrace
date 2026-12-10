@@ -58,7 +58,7 @@ class SqlSessionRepository(
 
     override suspend fun create(name: String, event: String, category: String): SessionInfo = withContext(io) {
         db.transactionWithResult {
-            val order = q.nextSortOrder().executeAsOne()
+            val order = q.topSortOrder().executeAsOne()
             val session = SessionInfo(newId(), name, event, order.toInt(), category)
             q.insert(session.id, name, event, category, order, clock())
             session

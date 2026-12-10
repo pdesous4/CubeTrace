@@ -55,7 +55,10 @@ class ModeTest {
     }
 
     @Test fun `settings json round trips and tolerates junk`() {
-        val s = AppSettings(armDelayMs = 400, theme = ThemeMode.DARK, currentMode = SolveMode.COMP)
+        val s = AppSettings(
+            armDelayMs = 400, theme = ThemeMode.DARK, currentMode = SolveMode.COMP,
+            collapsedGroups = setOf(sessionGroupKey("333", "f2l"), sessionGroupKey("222", "full")),
+        )
         assertEquals(s, AppSettings.fromJson(s.toJson()))
         assertEquals(AppSettings(), AppSettings.fromJson(null))
         assertEquals(AppSettings(), AppSettings.fromJson("{bad"))

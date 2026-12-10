@@ -1,0 +1,10 @@
+-- v2 -> v3: the session list is newest first. Existing sessions are renumbered by creation
+-- time, newest on top. Sessions created in the same millisecond (one import) keep their
+-- relative order reversed, as if each had been added on top. Deleted ones are renumbered too,
+-- so a restore puts them back in place.
+UPDATE session SET sort_order = ranked.pos
+FROM (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY created_at DESC, sort_order DESC, id DESC) - 1 AS pos
+    FROM session
+) AS ranked
+WHERE session.id = ranked.id;

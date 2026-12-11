@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -401,21 +402,26 @@ private fun StatusPicker(status: CaseStatus, onPick: (CaseStatus) -> Unit) {
 }
 
 /**
- * Pick one of the case's common algs or type your own; your own is checked against the case.
- * F2L cases do this per [slot].
+ * Pick one of the case's algs or type your own; your own is checked against the case. F2L cases
+ * do this per [slot]. With [startCustom] the dialog opens on "Your own" with that text: the
+ * current alg to edit it, or empty to add one.
  */
 @Composable
-private fun AlgDialog(case: AlgCase, slot: F2lSlot, current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+private fun AlgDialog(
+    case: AlgCase, slot: F2lSlot, current: String, onSave: (String) -> Unit, onDismiss: () -> Unit,
+    startCustom: String? = null,
+) {
     val algs = case.algs(slot)
     val f2l = case.set == CaseSet.F2L
-    val own = current !in algs
+    val own = startCustom != null || current !in algs
     var choice by remember { mutableStateOf(if (own) null else current) }
-    var custom by remember { mutableStateOf(if (own) current else "") }
+    var custom by remember { mutableStateOf(startCustom ?: if (current !in algs) current else "") }
     val customOk = custom.isNotBlank() && remember(custom) { CaseShape.solves(case, custom, slot) }
     val what = if (f2l) "${case.name} in the ${slot.label.lowercase()} slot" else case.name
+    val heading = when (startCustom) { null -> "alg"; "" -> "· add your alg"; else -> "· edit your alg" }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (f2l) "${case.name} alg · ${slot.label}" else "${case.name} alg") },
+        title = { Text(if (f2l) "${case.name} $heading · ${slot.label}" else "${case.name} $heading") },
         text = {
             Column(Modifier.widthIn(min = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 algs.forEach { a ->
@@ -605,7 +611,7 @@ private fun Practice(state: AppState, t: TrainerSettings) {
                         if (last == null) {
                             Text("Hold space until the time turns green, then release to start", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
-                            Recap(trainer, last.trainingCase, last.scramble, t)
+                            Recap(trainer, last.trainingCase, last.scramble, t, settings.decimals)
                         }
                         if (t.kind == TrainerKind.CROSS) CrossPeek(timer.scramble?.text, t)
                     }
@@ -648,9 +654,15 @@ private fun holdHint(t: TrainerSettings): String =
     if (t.kind == TrainerKind.CROSS) "however you like to solve the cross"
     else "with the ${COLOR_NAMES.getValue(t.crossColor).lowercase()} cross on the bottom"
 
-/** After a solve: the case with its diagram, your alg and status buttons; or the optimal cross. */
+/** Which alg dialog the recap has open. */
+private enum class RecapDialog { PICK, EDIT, ADD }
+
+/**
+ * After a solve: the case with its diagram, your alg (edit it, add your own, or use another one
+ * in its place), your status and stats for the case; or the optimal cross.
+ */
 @Composable
-private fun Recap(trainer: TrainerState, caseKey: String?, scramble: String, t: TrainerSettings) {
+private fun Recap(trainer: TrainerState, caseKey: String?, scramble: String, t: TrainerSettings, decimals: Int) {
     if (caseKey == null) return
     if (caseKey.startsWith("cross:")) {
         CrossSolutions(scramble, t.crossColors, "Optimal cross")
@@ -660,25 +672,66 @@ private fun Recap(trainer: TrainerState, caseKey: String?, scramble: String, t: 
     val case = Cases.byKey(key) ?: return
     val slot = tagSlot ?: F2lSlot.FR
     val states by trainer.caseStates.collectAsState()
+    val allStats by trainer.caseStats.collectAsState()
+    val stats = allStats[if (case.set == CaseSet.F2L) CaseTag.slotKey(case.key, slot) else case.key]
     val status = statusIn(states, case, slot)
+    val colors = MaterialTheme.colorScheme
+    var dialog by remember(caseKey) { mutableStateOf<RecapDialog?>(null) }
+    val mine = chosenAlg(states, case, slot)
+    val algs = case.algs(slot)
+    val others = algs.filter { it != mine }
+    val small = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+
     Surface(shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            val mine = chosenAlg(states, case, slot)
             CaseDiagram(case, t.crossColor, 88.dp, slot = slot, alg = mine)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("That was ${case.name}", fontWeight = FontWeight.Medium)
-                    case.nickname?.let { Text("  $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    if (tagSlot != null) Text("  ${slot.label} slot", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    case.nickname?.let { Text("  $it", color = colors.onSurfaceVariant) }
+                    if (tagSlot != null) Text("  ${slot.label} slot", color = colors.onSurfaceVariant)
                 }
+                Text(if (mine in algs) "Your alg" else "Your alg (your own)", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 Text(mine, fontFamily = FontFamily.Monospace)
-                case.algs(slot).filter { it != mine }.take(3).forEach {
-                    Text("or  $it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                others.take(3).forEach { a ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("or  $a", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        TextButton(onClick = { trainer.setAlg(case, a, slot) }, contentPadding = small, modifier = Modifier.height(28.dp)) { Text("Use") }
+                    }
                 }
-                StatusPicker(status) { trainer.setStatus(stateKey(case, slot), it) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { dialog = RecapDialog.EDIT }, contentPadding = small) { Text("Edit alg") }
+                    TextButton(onClick = { dialog = RecapDialog.ADD }, contentPadding = small) { Text("Add alg") }
+                    if (others.size > 3) TextButton(onClick = { dialog = RecapDialog.PICK }, contentPadding = small) { Text("All ${algs.size} algs…") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StatusPicker(status) { trainer.setStatus(stateKey(case, slot), it) }
+                    Text(progressText(stats, decimals), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
             }
         }
     }
+
+    dialog?.let { d ->
+        AlgDialog(
+            case, slot, mine,
+            onSave = { trainer.setAlg(case, it, slot) },
+            onDismiss = { dialog = null },
+            startCustom = when (d) { RecapDialog.PICK -> null; RecapDialog.EDIT -> mine; RecapDialog.ADD -> "" },
+        )
+    }
+}
+
+/** "12 solves · recent 1.84 (0.12 faster) · best 1.10" for a case's stats. */
+private fun progressText(stats: CaseStats?, decimals: Int): String {
+    if (stats == null || stats.count == 0) return "First solve of this case"
+    val parts = mutableListOf("${stats.count} solve${if (stats.count == 1) "" else "s"}")
+    stats.recentMeanMs?.let { mean ->
+        val trend = stats.trendMs?.let { d -> " (${formatTime(kotlin.math.abs(d), decimals)} ${if (d < 0) "faster" else "slower"})" }.orEmpty()
+        parts += "recent ${formatTime(mean, decimals)}$trend"
+    }
+    stats.bestMs?.let { parts += "best ${formatTime(it, decimals)}" }
+    return parts.joinToString(" · ")
 }
 
 /** One colour's cross solutions, shortest first, as text with the grip rotation in front. */

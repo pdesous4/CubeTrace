@@ -51,6 +51,8 @@ class TrainingScramblerTest {
             assertTrue(CaseShape.otherSlotsSolved(state, slot), "${case.name} ${slot.name}: ${s.scramble}")
             assertTrue(algWorks(state, case.algs(slot).first()) { it.f2lSolved(Face.D) }, "${case.name} ${slot.name}: ${s.scramble}")
         }
+        // F2L scrambles are short: a setup of at most 12 turns plus two AUFs.
+        for (case in Cases.F2L) assertTrue(parseAlg(scrambler.forCase(case, Face.F).scramble).size <= 14, case.name)
         // OLL and PLL have no slots.
         assertEquals("oll:1", scrambler.forCase(Cases.OLL.first(), slot = F2lSlot.BL).caseKey)
     }

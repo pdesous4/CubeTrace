@@ -24,4 +24,17 @@ tasks.test {
         testLogging.showStandardStreams = true
         outputs.upToDateWhen { false }
     }
+    // -Pf2lPlain=<file> makes GenerateCaseAlgsTest write rotation-free F2L algs for every slot to <file>.
+    providers.gradleProperty("f2lPlain").orNull?.let {
+        systemProperty("cubetrace.f2lPlain", rootProject.file(it).absolutePath)
+        maxHeapSize = "3g"
+        testLogging.showStandardStreams = true
+        outputs.upToDateWhen { false }
+    }
+    // -Pf2lSetups=<file> makes GenerateCaseAlgsTest write short setups for the F2L cases to <file>.
+    providers.gradleProperty("f2lSetups").orNull?.let {
+        systemProperty("cubetrace.f2lSetups", rootProject.file(it).absolutePath)
+        testLogging.showStandardStreams = true
+        outputs.upToDateWhen { false }
+    }
 }

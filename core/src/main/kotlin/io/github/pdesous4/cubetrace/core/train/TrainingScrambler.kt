@@ -6,9 +6,11 @@ import io.github.pdesous4.cubetrace.core.cube.CrossSolver
 import io.github.pdesous4.cubetrace.core.cube.Cube3
 import io.github.pdesous4.cubetrace.core.cube.Face
 import io.github.pdesous4.cubetrace.core.cube.Move
+import io.github.pdesous4.cubetrace.core.cube.Turn
 import io.github.pdesous4.cubetrace.core.cube.inverseTurns
 import io.github.pdesous4.cubetrace.core.cube.parseAlg
 import io.github.pdesous4.cubetrace.core.cube.parseTurns
+import io.github.pdesous4.cubetrace.core.cube.toNotation
 import kotlin.random.Random
 import kotlin.random.asJavaRandom
 
@@ -39,10 +41,11 @@ data class TrainingScramble(
 )
 
 /**
- * Random-state training scrambles (plan §5.15). The target state is built in the solve grip
- * (cross colour on D) on [Cube3], turned to WCA orientation, and solved by min2phase; the
- * scramble is that solution inverted, so it looks like any other ~20-move scramble and never
- * gives the case away.
+ * Training scrambles (plan §5.15). Most are random state: the target state is built in the
+ * solve grip (cross colour on D) on [Cube3], turned to WCA orientation, and solved by min2phase;
+ * the scramble is that solution inverted, so it looks like any other ~20-move scramble and never
+ * gives the case away. F2L cases get short scrambles instead (3 to 12 turns), since a 20-move
+ * scramble takes longer than the case.
  *
  * Colours are named by their WCA home face: U white, D yellow, F green, B blue, R red, L orange.
  * The default cross colour is white ([Face.U]), solved on the bottom.
@@ -55,11 +58,13 @@ class TrainingScrambler(private val random: Random = Random.Default) {
     private val javaRandom = random.asJavaRandom()
 
     /**
-     * One of [case]'s states with random AUFs (and random permutation for OLL, random LL for F2L),
-     * with an F2L pair in [slot]. The solve is tagged with the case and slot ([CaseTag]).
+     * One of [case]'s states with random AUFs (and random permutation for OLL), with an F2L pair
+     * in [slot]. The solve is tagged with the case and slot ([CaseTag]). OLL and PLL get a
+     * random-state scramble; F2L gets a short one ([f2lCase]).
      */
     fun forCase(case: AlgCase, crossColor: Face = Face.U, alg: String = case.alg, slot: F2lSlot = F2lSlot.FR): TrainingScramble {
-        val s = if (case.set == CaseSet.F2L) slot else F2lSlot.FR
+        if (case.set == CaseSet.F2L) return f2lCase(case, crossColor, slot)
+        val s = F2lSlot.FR
         val turns = parseTurns(alg)
         // As in AlgCase.state: undo the alg from the grip it ends in, since it may rotate the cube.
         val end = Cube3.SOLVED.applyTurns(turns)
@@ -71,6 +76,21 @@ class TrainingScrambler(private val random: Random = Random.Default) {
         }
         val state = start.applyTurns(undo).normalized().apply(auf()).reoriented(s.viewTurns)
         return TrainingScramble(scrambleFor(state, crossColor), CaseTag.of(case.key, s))
+    }
+
+    /**
+     * A short scramble for an F2L case: one of its setups ([F2L_SETUPS], 3 to 12 turns) between
+     * random AUFs, which also vary the last layer. A setup is written for the front-right slot in
+     * the solve grip, so its turns are renamed for [slot] (the case seen after the slot's view
+     * turn) and then for WCA orientation (the grip for [crossColor], undone).
+     */
+    private fun f2lCase(case: AlgCase, crossColor: Face, slot: F2lSlot): TrainingScramble {
+        val setup = parseTurns(F2L_SETUPS.getValue(case.key).random(random))
+        val solveGrip = auf().map(Turn::of) + setup + auf().map(Turn::of)
+        val wca = (slot.viewTurns + CrossSolver.gripFor(crossColor).inverseTurns()).fold(solveGrip) { turns, rotation ->
+            AlgStyle.rotated(turns, rotation).drop(1)
+        }
+        return TrainingScramble(wca.toNotation(), CaseTag.of(case.key, slot))
     }
 
     /** F2L solved, the last layer random (OLL and PLL practice, or whole last layer). */

@@ -1,6 +1,8 @@
 package io.github.pdesous4.cubetrace.core.train
 
 import io.github.pdesous4.cubetrace.core.cube.Cube3
+import io.github.pdesous4.cubetrace.core.cube.Face
+import io.github.pdesous4.cubetrace.core.cube.Move
 import io.github.pdesous4.cubetrace.core.cube.inverseTurns
 import io.github.pdesous4.cubetrace.core.cube.parseTurns
 
@@ -47,11 +49,17 @@ data class AlgCase(
     fun shown(alg: String): String = if (set == CaseSet.F2L) alg.trim() else withoutLeadingY(alg)
 
     /**
-     * The algs for [slot] (F2L only; every other set and FR use [algs]): each FR alg after the y
-     * turn that brings [slot] to the front, merged with any y the alg starts with.
+     * The algs for [slot] (F2L only; every other set and FR use [algs]), in [AlgStyle.ORDER]: each
+     * FR alg after the y turn that brings [slot] to the front (merged with any y the alg starts
+     * with), and the slot's algs without a rotation ([F2L_PLAIN_ALGS]).
      */
-    fun algs(slot: F2lSlot): List<String> =
-        if (slot == F2lSlot.FR || set != CaseSet.F2L) algs else algs.map { withLeadingY(it, slot.toFront) }.distinct()
+    fun algs(slot: F2lSlot): List<String> = if (slot == F2lSlot.FR || set != CaseSet.F2L) algs else slotAlgs.getValue(slot)
+
+    private val slotAlgs: Map<F2lSlot, List<String>> by lazy {
+        F2lSlot.entries.associateWith { slot ->
+            (algs.map { withLeadingY(it, slot.toFront) } + F2L_PLAIN_ALGS[CaseTag.slotKey(key, slot)].orEmpty()).distinct().sortedWith(AlgStyle.ORDER)
+        }
+    }
 
     /** The case with its pair in [slot]: the FR state seen after the slot's view rotation. */
     fun state(slot: F2lSlot): Cube3 = if (slot == F2lSlot.FR) state() else state().reoriented(slot.viewTurns)
@@ -59,14 +67,19 @@ data class AlgCase(
     /**
      * The case in the solve grip, made by undoing [alg] (or [using]) from solved. An alg with
      * rotations, slices or wide turns ends with the solved cube held differently, so the undo
-     * starts from a solved cube in that grip.
+     * starts from a solved cube in that grip. A PLL alg may leave a final AUF; the case is then
+     * the one with the fewest pieces out of place (the alg ends with that AUF to do), so a
+     * diagram shows its clean form whichever alg comes first.
      */
     fun state(using: String = alg): Cube3 {
         val turns = parseTurns(using)
         // Centres move the same way whatever the stickers are: find the grip the alg ends in.
         val end = Cube3.SOLVED.applyTurns(turns)
         val back = Cube3.ROTATIONS.first { end.applyTurns(it).centresHome }
-        return Cube3.SOLVED.applyTurns(back.inverseTurns()).applyTurns(turns.inverseTurns()).normalized()
+        fun undoneFrom(solved: Cube3) = solved.applyTurns(back.inverseTurns()).applyTurns(turns.inverseTurns()).normalized()
+        if (set != CaseSet.PLL) return undoneFrom(Cube3.SOLVED)
+        val u = Move(Face.U, 1)
+        return generateSequence(Cube3.SOLVED) { it.apply(u) }.take(4).map(::undoneFrom).minBy { CaseShape.pllArrows(it).size }
     }
 }
 
@@ -82,7 +95,11 @@ object Cases {
 
     private fun pll(id: String, group: String) = AlgCase(CaseSet.PLL, id, group, algsFor("pll:$id"))
 
-    private fun f2l(id: Int, group: String) = AlgCase(CaseSet.F2L, id.toString(), group, algsFor("f2l:$id"))
+    // F2L: the generated algs plus those without a rotation.
+    private fun f2l(id: Int, group: String) = AlgCase(
+        CaseSet.F2L, id.toString(), group,
+        (algsFor("f2l:$id") + F2L_PLAIN_ALGS[CaseTag.slotKey("f2l:$id", F2lSlot.FR)].orEmpty()).distinct().sortedWith(AlgStyle.ORDER),
+    )
 
     private fun algsFor(key: String): List<String> = CASE_ALGS[key]?.sortedWith(AlgStyle.ORDER) ?: error("No algs for $key: regenerate CaseAlgs.kt")
 

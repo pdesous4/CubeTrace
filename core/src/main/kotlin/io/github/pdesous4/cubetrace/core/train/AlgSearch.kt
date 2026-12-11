@@ -41,11 +41,14 @@ class AlgSearch(val goal: CaseSet, val moveSet: String, maxTable: Int = 3_000_00
 
     private fun canFollow(prev: Step?, next: Step) = prev == null || prev.axis != next.axis || prev.order < next.order
 
-    /** Labels of the goal states (PLL: solved after each AUF). */
+    /**
+     * Labels of the goal states. PLL: solved after each AUF. F2L: solved, or solved but held after
+     * a y turn, as an alg with a d turn leaves it ("d R' U' R").
+     */
     private val goals: List<ByteArray> = run {
-        val u = Turn("U", 1)
         val solved = labels(Cube3.SOLVED)
-        if (goal == CaseSet.PLL) generateSequence(solved) { apply(it, permutation(u)) }.take(4).toList() else listOf(solved)
+        val turn = when (goal) { CaseSet.PLL -> Turn("U", 1); CaseSet.F2L -> Turn("y", 1); CaseSet.OLL -> null }
+        if (turn == null) listOf(solved) else generateSequence(solved) { apply(it, permutation(turn)) }.take(4).toList()
     }
 
     private val table = HashTable(Integer.highestOneBit(maxTable * 2 - 1) * 2)
@@ -274,8 +277,8 @@ class AlgSearch(val goal: CaseSet, val moveSet: String, maxTable: Int = 3_000_00
 
 /**
  * How easy an alg is to perform, and its nicest written form. Lower [cost] is better: R and U
- * turns are cheapest, then wide r, F, D and L, then the rest; a rotation costs about a turn,
- * and an AUF before the alg almost nothing.
+ * turns are cheapest, then wide r, F, D and L, then the rest; a rotation costs like two turns
+ * (except one that only puts the cube back at the end), and an AUF before the alg almost nothing.
  */
 object AlgStyle {
     private val WEIGHT = mapOf(
@@ -286,7 +289,7 @@ object AlgStyle {
     fun cost(turns: List<Turn>): Double = turns.withIndex().sumOf { (i, t) ->
         when {
             t.isRotation && i == turns.lastIndex -> 0.0 // only puts the cube back in its grip
-            t.isRotation -> if (t.name == "y") 0.8 else 1.5
+            t.isRotation -> 2.0 // a regrip mid-alg is slow
             i == 0 && t.name == "U" -> 0.3
             else -> WEIGHT[t.name] ?: 2.0
         }

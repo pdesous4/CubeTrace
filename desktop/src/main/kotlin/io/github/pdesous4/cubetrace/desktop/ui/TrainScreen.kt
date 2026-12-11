@@ -164,6 +164,7 @@ private fun CaseBrowser(trainer: TrainerState, set: CaseSet, t: TrainerSettings)
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = { trainer.select(shown.map { it.key }, true) }) { Text("Select shown") }
             TextButton(onClick = { trainer.select(all.map { it.key }, false) }, enabled = selected.isNotEmpty()) { Text("Clear") }
+            if (selected.isNotEmpty()) BulkStatusButton(selected.size) { s -> trainer.setStatuses(selected.map { it.key }, s) }
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Switch(t.weighted, { on -> trainer.updateTrainer { it.copy(weighted = on) } })
@@ -275,6 +276,24 @@ private fun CaseCard(
                 if (stats != null && stats.recentMeanMs != null) {
                     Text(formatTime(stats.recentMeanMs, 2), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
+            }
+        }
+    }
+}
+
+/** Sets the status of every ticked case at once. */
+@Composable
+private fun BulkStatusButton(count: Int, onPick: (CaseStatus) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }) { Text("Set $count selected to  ▾") }
+        DropdownMenu(open, { open = false }) {
+            CaseStatus.entries.forEach { s ->
+                DropdownMenuItem(
+                    text = { Text(s.label) },
+                    leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor(s))) },
+                    onClick = { onPick(s); open = false },
+                )
             }
         }
     }

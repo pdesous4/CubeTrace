@@ -11,22 +11,24 @@ CREATE TABLE session (
     -- "full" or a training category (built-in key or custom name). Added in 1.sqm.
     category TEXT NOT NULL DEFAULT 'full',
     -- Phase names as a JSON array, '' = no splits. Added in 3.sqm.
-    phases TEXT NOT NULL DEFAULT ''
+    phases TEXT NOT NULL DEFAULT '',
+    -- What marks phase ends: KEY or SOUND (CLICK/WHISTLE from early builds read as SOUND). Added in 7.sqm.
+    split_input TEXT NOT NULL DEFAULT 'KEY'
 );
 
 selectAll:
-SELECT id, name, event, sort_order, category, phases FROM session
+SELECT id, name, event, sort_order, category, phases, split_input FROM session
 WHERE deleted_at IS NULL
 ORDER BY sort_order, created_at;
 
 -- Soft-deleted sessions, most recently deleted first (for restoring).
 selectDeleted:
-SELECT id, name, event, sort_order, category, phases, deleted_at FROM session
+SELECT id, name, event, sort_order, category, phases, split_input, deleted_at FROM session
 WHERE deleted_at IS NOT NULL
 ORDER BY deleted_at DESC;
 
 selectById:
-SELECT id, name, event, sort_order, category, phases FROM session
+SELECT id, name, event, sort_order, category, phases, split_input FROM session
 WHERE id = ? AND deleted_at IS NULL;
 
 -- New sessions go on top of the list (newest first), so they take a sort order below every other.
@@ -57,3 +59,6 @@ UPDATE session SET deleted_at = NULL, updated_at = :now WHERE id = :id;
 
 setPhases:
 UPDATE session SET phases = :phases, updated_at = :now WHERE id = :id;
+
+setSplitInput:
+UPDATE session SET split_input = :splitInput, updated_at = :now WHERE id = :id;

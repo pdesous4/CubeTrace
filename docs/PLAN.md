@@ -87,7 +87,7 @@ native/ble-helper/   C# console app (Windows Bluetooth API) ⇄ JSON lines over 
 
 | Table | Key columns |
 |---|---|
-| `session` | `id` UUID, `name`, `event` (333, 222, …), `category` (`full` or a training category; added in `1.sqm`), `phases` (JSON array of phase names, empty = no splits; added in `3.sqm`), `sort_order`, timestamps |
+| `session` | `id` UUID, `name`, `event` (333, 222, …), `category` (`full` or a training category; added in `1.sqm`), `phases` (JSON array of phase names, empty = no splits; added in `3.sqm`), `split_input` (KEY or SOUND; added in `7.sqm`), `sort_order`, timestamps |
 | `solve` | `id` UUID, `session_id`, `time_ms` (raw, **without** penalty), `penalty` (OK / PLUS2 / DNF), `scramble`, `event`, `mode` (PRACTICE / COMP), `round_id?` (comp only), `cube_id?`, `comment?`, `solved_at` (epoch ms UTC), `retry_of?` (solve id, practice only), `source` (timer / import / smartcube), `import_key?` (dedupe), timestamps |
 | `comp_round` | `id` UUID, `session_id`, `event`, `started_at`, `completed_at?` (set when the 5th solve lands), `abandoned_at?`, timestamps. A round's solves are the `solve` rows with its `round_id`, in `solved_at` order |
 | `split` | `id`, `solve_id`, `phase` (cross / f2l / oll / pll / custom label), `offset_ms`, `source` (manual / audio / smartcube / camera), `edited` bool |
@@ -200,7 +200,7 @@ Style rules from the design notes:
 Every source writes the same `split` rows, so per-phase stats work no matter how splits were captured.
 
 1. **Manual:** each session picks its phases (a preset: CFOP, Roux, ZZ, BLD; or 2–8 custom names; stored in `session.phases`). With N phases the stop key records N-1 splits and the Nth press stops the timer (80 ms bounce lockout per split, so a PLL skip double tap still counts). Split i is the end of phase i (named after it); the last phase has no row. Per-phase stats match splits to phases by position and skip DNFs and solves whose split count doesn't fit. csTimer multi-phase exports (`[pen, total, splits newest first]`) import as splits; 4 phases are named CFOP.
-2. **Click/whistle trigger:** onset detection only, no ML.
+2. **Click/whistle trigger (done 2026-12-10):** onset detection only, no ML (`core/audio`). Each session picks what marks a phase end (`session.split_input`): the stop key, or a sound: a clap, click or whistle all count (one option, decided 2026-12-10; both detectors run and their onsets are merged, strengths compared as multiples of each floor). In an audio session the stop key only stops; the microphone (`desktop/audio/MicRecorder`, 16 kHz mono, opened on the first hold and closed when another session is picked) keeps a ring of the last 5 minutes, and right after the stop the solve's audio is analysed: clicks are 5 ms RMS jumps above a calibrated floor and 6× the background; whistles are ≥ 70 ms of tonal frames (500–4000 Hz, one peak holding 60% of the band) refined to ~4 ms with Goertzel. Onsets in the first 150 ms or last 300 ms are ignored, the strongest N-1 are kept (never two within 150 ms), and they are saved as `AUDIO` splits, editable in the correction UI. Fewer sounds than phases leave fewer splits and a note. The detectors are streaming (`feed` chunks, `finish`), so live splits can reuse them later. Clock: each 20 ms chunk is stamped on return; the smallest `stamp − samples/rate` over the last 10 s places sample 0, minus the calibrated latency.
 3. **Spoken keywords:** see the pipeline below.
 4. **Correction UI** after the solve (timer screen and solve dialog): drag markers on a timeline, nudge with ←/→, or type the times; can add splits to a solve without them. Edited splits get `edited = true`.
 
@@ -211,7 +211,7 @@ Mic (48 kHz mono) → ring buffer (~3 s) → Silero VAD (speech vs clack)
 keyword recognised ─▶ search back in buffer for the VAD speech onset ─▶ split time = onset, NOT detection time
 ```
 - Clock alignment: map the audio frame position to `nanoTime`, plus a measured input latency.
-- Calibration wizard: (1) record turning noise for the VAD threshold, (2) record each keyword 3 times, (3) a clap test to measure latency.
+- Calibration (Settings → Audio splits; done 2026-12-10 for clicks/whistles): microphone choice; (1) 5 s of turning noise sets the clap and whistle floors above it; (2) press space and clap together for 10 s: the median gap is the input latency. Still to add for keywords: record each keyword 3 times.
 - Everything runs on-device; no network.
 - **Stretch:** passive splits from gaps in turning sound, plus an estimate of turn count and TPS from turn onsets.
 
@@ -329,7 +329,7 @@ A **Train** screen with four trainers. Every attempt is a normal solve (practice
 
 **Case data** (`core/train/Cases.kt`): id, name, group (e.g. OLL "Dot", "T"; PLL "Edges only"; F2L "Basic inserts") and a default alg plus 2–5 alternatives per case (2026-12-10: every candidate was checked by solving the case, mislabelled ones dropped; short OLL lists got left-hand mirrors of algs for the mirror case; F2L got `y' R` forms and short trigger sequences). Rotations, wide and slice moves are allowed; an alg that ends in another grip is handled. Diagrams aren't images: they're drawn on Canvas from `Cube3` states derived from the alg (OLL top view with side stickers, PLL with arrows computed from the permutation, F2L a 3-face view of the slot). Tests check that every alg keeps the expected part solved (F2L for OLL/PLL, other slots for F2L), that the cases are pairwise distinct up to AUF and y-moves, and that the counts are 57/21/41.
 
-**Case browser (OLL, PLL and F2L pairs; modelled on how J Perm's alg pages work, own design):** every case of the set on one page as a grid of cards, grouped (OLL by shape: Dot, Line, Square, …; PLL: edges only, adjacent corner swap, diagonal swap; F2L by pair position). Each card shows the diagram, number/name, the chosen alg, and a three-way status: **not learned / in progress / learned** (colour-coded, one click to cycle or pick). Per card the user can switch between a few common alternative algs (shipped in `Cases.kt`) or type their own. Header: progress per status (e.g. "23 learned · 8 learning · 26 not learned"), filter by status and group, and select whole groups.
+**Case browser (OLL, PLL and F2L pairs; modelled on how J Perm's alg pages work, own design):** every case of the set on one page as a grid of cards, grouped (OLL by shape: Dot, Line, Square, …; PLL: edges only, adjacent corner swap, diagonal swap; F2L by pair position). Each card shows the diagram, number/name, the chosen alg, and a three-way status: **not learned / in progress / learned** (colour-coded, one click to cycle or pick). Per card the user can switch between a few common alternative algs (shipped in `Cases.kt`) or type their own. Header: progress per status (e.g. "23 learned · 8 learning · 26 not learned"), filter by status and group, select whole groups, and set the status of all selected cases at once.
 
 **Practice from the browser:** "Train" uses the selected cases, a quick pick by status ("Train in progress", "Train in progress + learned"), or one case alone. Selection is either plain random or **weighted toward weak cases** (unseen and slow cases get picked more; weight is based on the case's recent mean against the set's mean). Recap after each attempt: case, diagram, your alg, time, and buttons to change its status straight away. A case table with count, best, mean of the last 12 and trend, sortable to show the weakest first.
 
@@ -403,10 +403,10 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 
 ### Phase 5: Splits (MVP 6)
 - [x] Manual splits (presets CFOP / Roux / ZZ / BLD or custom phases per session; the stop key splits); per-phase stats and chart; csTimer multi-phase splits on import (done 2026-12-09).
-- [ ] Click/whistle onset trigger.
+- [x] Click/whistle onset trigger, analysed after the stop (done 2026-12-10). Live splits later reuse the streaming detectors.
 - [ ] Vosk + VAD keyword splits with look-back timestamps.
 - [x] Post-solve correction UI: timeline editor with draggable markers and typed times (done 2026-12-09).
-- [ ] Audio calibration wizard.
+- [x] Audio calibration: microphone, turning noise, latency (done 2026-12-10). Keyword recording comes with Vosk.
 
 ### Phase 6: v0.1 release
 - [x] `packageMsi` via the Compose Gradle plugin; app icon drawn in code (`ui/AppIcon.kt`), rendered to `desktop/icons/` by `IconTest` (done 2026-12-09).

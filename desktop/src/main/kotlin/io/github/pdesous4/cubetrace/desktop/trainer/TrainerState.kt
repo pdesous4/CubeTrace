@@ -117,6 +117,11 @@ class TrainerState(
         scope.launch { container.trainer.setStatus(key, status) }
     }
 
+    fun setStatuses(keys: Collection<String>, status: CaseStatus) {
+        if (keys.isEmpty()) return
+        scope.launch { container.trainer.setStatuses(keys, status) }
+    }
+
     fun setAlg(case: AlgCase, alg: String?) {
         scope.launch { container.trainer.setAlg(case.key, alg?.takeIf { it.trim() != case.alg }) }
     }

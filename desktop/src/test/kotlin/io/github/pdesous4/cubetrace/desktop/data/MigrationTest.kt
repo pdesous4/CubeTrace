@@ -32,7 +32,7 @@ class MigrationTest {
         val sessions = SqlSessionRepository(Databases.open(file), io = Dispatchers.Unconfined)
         assertEquals(listOf("Main" to Categories.FULL), sessions.observeAll().first().map { it.name to it.category })
         sessions.create("F2L", "333", "f2l")
-        assertEquals(7L, CubeTraceDatabase.Schema.version)
+        assertEquals(8L, CubeTraceDatabase.Schema.version)
     }
 
     @Test fun `a v3 database gets session phases, existing sessions without splits`() = runBlocking {
@@ -136,6 +136,12 @@ class MigrationTest {
             io.github.pdesous4.cubetrace.core.train.TrainerCaseState("oll:27", io.github.pdesous4.cubetrace.core.train.CaseStatus.LEARNING, "R U R' U R U2 R'"),
             trainer.observeAll().first()["oll:27"],
         )
+
+        // Several at once: statuses change, chosen algs stay.
+        trainer.setStatuses(listOf("oll:27", "oll:21", "pll:Ua"), io.github.pdesous4.cubetrace.core.train.CaseStatus.LEARNED)
+        val after = trainer.observeAll().first()
+        assertEquals(setOf("oll:27", "oll:21", "pll:Ua"), after.filterValues { it.status.name == "LEARNED" }.keys)
+        assertEquals("R U R' U R U2 R'", after["oll:27"]?.alg)
     }
 
     @Test fun `a v5 database moves F2L case tags to the standard numbering`() = runBlocking {
@@ -181,8 +187,17 @@ class MigrationTest {
 
     @Test fun `a v6 database gets auto-detect labels`() = runBlocking {
         val file = Files.createTempDirectory("cubetrace-migration-v6").resolve("cubetrace.db")
-        // Only the version matters: 6.sqm just adds a table.
-        JdbcSqliteDriver("jdbc:sqlite:$file").use { it.execute(null, "PRAGMA user_version = 6", 0) }
+        // 6.sqm just adds a table; later migrations only need the session table.
+        JdbcSqliteDriver("jdbc:sqlite:$file").use { v6 ->
+            v6.execute(null, """
+                CREATE TABLE session (
+                    id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, event TEXT NOT NULL, sort_order INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER,
+                    category TEXT NOT NULL DEFAULT 'full', phases TEXT NOT NULL DEFAULT ''
+                )
+            """.trimIndent(), 0)
+            v6.execute(null, "PRAGMA user_version = 6", 0)
+        }
 
         val labels = SqlDetectLabelRepository(Databases.open(file), io = Dispatchers.Unconfined)
         assertEquals(emptyList(), labels.all())
@@ -193,6 +208,26 @@ class MigrationTest {
         val label = io.github.pdesous4.cubetrace.core.detect.DetectLabel.of("s1", tie, "ll", now = 42)
         labels.add(label)
         assertEquals(listOf(label), labels.all())
+    }
+
+    @Test fun `a v7 database gets split inputs, existing sessions on the stop key`() = runBlocking {
+        val file = Files.createTempDirectory("cubetrace-migration-v7").resolve("cubetrace.db")
+        JdbcSqliteDriver("jdbc:sqlite:$file").use { v7 ->
+            v7.execute(null, """
+                CREATE TABLE session (
+                    id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, event TEXT NOT NULL, sort_order INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER,
+                    category TEXT NOT NULL DEFAULT 'full', phases TEXT NOT NULL DEFAULT ''
+                )
+            """.trimIndent(), 0)
+            v7.execute(null, """INSERT INTO session (id, name, event, sort_order, created_at, updated_at, phases) VALUES ('s1', 'CFOP', '333', 0, 1, 1, '["Cross","F2L","OLL","PLL"]')""", 0)
+            v7.execute(null, "PRAGMA user_version = 7", 0)
+        }
+
+        val sessions = SqlSessionRepository(Databases.open(file), io = Dispatchers.Unconfined)
+        assertEquals(io.github.pdesous4.cubetrace.core.model.SplitInput.KEY, sessions.get("s1")?.splitInput)
+        sessions.setSplitInput("s1", io.github.pdesous4.cubetrace.core.model.SplitInput.SOUND)
+        assertEquals(io.github.pdesous4.cubetrace.core.model.SplitInput.SOUND, sessions.observeAll().first().single().splitInput)
     }
 
     @Test fun `exports tagged with the old name still import`() {

@@ -90,8 +90,13 @@ private fun PhaseTable(p: PhaseSummary, solveCount: Int, decimals: Int) {
         )
         return
     }
+    val leftOut = listOfNotNull(
+        p.skippedDnf.takeIf { it > 0 }?.let { "$it DNF${if (it == 1) "" else "s"}" },
+        p.skippedNoSplits.takeIf { it > 0 }?.let { "$it without splits" },
+        p.skippedMismatch.takeIf { it > 0 }?.let { "$it with splits that don't match the phases" },
+    )
     Text(
-        "${p.count} of $solveCount solves have splits${if (p.count < solveCount) " (DNFs and solves without fitting splits are left out)" else ""}.",
+        "${p.count} of $solveCount solves counted." + if (leftOut.isEmpty()) "" else " Left out: ${leftOut.joinToString(", ")}.",
         style = MaterialTheme.typography.bodySmall, color = muted,
     )
     val colors = LocalChartColors.current

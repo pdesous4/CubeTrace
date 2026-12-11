@@ -125,11 +125,14 @@ fun TimerScreen(state: AppState) {
                             )
                         }
                         if (timer.lastSolve == null && timer.phases.size >= 2) {
+                            val sound = timer.session?.splitInput?.label?.lowercase()
                             Text(
-                                "Splits on: press space at the end of ${timer.phases.dropLast(1).joinToString(", ")}, then once more to stop",
+                                if (timer.audioSession) "Audio splits on: $sound at the end of ${timer.phases.dropLast(1).joinToString(", ")}; space only stops"
+                                else "Splits on: press space at the end of ${timer.phases.dropLast(1).joinToString(", ")}, then once more to stop",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        timer.audioNote?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }
                 }
                 val pb = timer.pbEvent
@@ -249,6 +252,11 @@ private fun RunningPhase(timer: TimerController, decimals: Int, hideTimes: Boole
     val s = timer.state as? TimerState.Running ?: return
     val phases = timer.phases
     if (phases.size < 2) return
+    if (timer.audioSession) {
+        // Audio splits are found after the stop; nothing to show per phase yet.
+        Text("Listening: ${timer.session?.splitInput?.label?.lowercase()} at each phase end", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
     val index = s.splitsMs.size.coerceAtMost(phases.lastIndex)
     val colors = LocalChartColors.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

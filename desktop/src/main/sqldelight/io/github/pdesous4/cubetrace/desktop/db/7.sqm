@@ -1,0 +1,3 @@
+-- v7 -> v8: what marks a session's phase ends (plan §5.9): KEY (the stop key) or SOUND (a clap, click or whistle;
+-- the microphone, analysed after the stop). Values CLICK and WHISTLE from early builds read as SOUND.
+ALTER TABLE session ADD COLUMN split_input TEXT NOT NULL DEFAULT 'KEY';

@@ -20,7 +20,11 @@ import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.SolveMode
 import io.github.pdesous4.cubetrace.core.model.Split
+import io.github.pdesous4.cubetrace.core.model.SplitInput
 import io.github.pdesous4.cubetrace.core.model.SplitSource
+import io.github.pdesous4.cubetrace.core.audio.AudioSplits
+import io.github.pdesous4.cubetrace.desktop.audio.AudioClip
+import io.github.pdesous4.cubetrace.desktop.audio.SplitMic
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.core.timer.TimerResult
 import io.github.pdesous4.cubetrace.core.stats.NewPb
@@ -66,8 +70,20 @@ class TimerController(
      * as the "before" side of PB checks when they cover exactly the same solves.
      */
     private val cachedStats: () -> List<SessionStats> = { emptyList() },
+    /** The microphone for audio splits; null = none (audio sessions then split nothing). */
+    private val mic: SplitMic? = null,
 ) {
     private val machine = TimerStateMachine()
+
+    /** When the running solve started (`System.nanoTime`), for placing audio splits. */
+    private var runStartedAt: Long? = null
+
+    /** A note about the last solve's audio splits (none found, mic unavailable), for the timer screen. */
+    var audioNote: String? by mutableStateOf(null)
+        private set
+
+    /** True when the current session splits from the microphone (an audio input and at least two phases). */
+    val audioSession: Boolean get() = session?.let { it.splitInput.isAudio && it.phases.size >= 2 } == true
 
     var state: TimerState by mutableStateOf(TimerState.Idle())
         private set
@@ -168,7 +184,10 @@ class TimerController(
         this.session = session
         this.mode = mode
         this.settings = settings
+        // The microphone stays on only while an audio-split session is current.
+        if (!audioSession) mic?.close()
         if (contextChanged) {
+            audioNote = null
             cancel()
             spaceHeld = false
             lastSolve = null
@@ -185,7 +204,8 @@ class TimerController(
         armDelayMs = settings.armDelayMs,
         inspection = ModeRules.inspectionEnabled(mode, settings.practiceInspection),
         inspectionCuesMs = if (settings.inspectionCues) listOf(8_000, 12_000) else emptyList(),
-        splitCount = (phases.size - 1).coerceAtLeast(0),
+        // Audio sessions split from the recording, so the stop key only stops.
+        splitCount = if (audioSession) 0 else (phases.size - 1).coerceAtLeast(0),
     )
 
     /** The current session's phases: the stop key records a split at each phase change. Empty = no splits. */
@@ -232,6 +252,8 @@ class TimerController(
             // Don't start without the scramble on screen, or the solve is saved without one.
             if (waitingForScramble()) return
             machine.config = config()
+            // Opened on the first hold, so it's listening by the time the solve starts.
+            if (audioSession && mic != null && !mic.open(settings.audio.device)) audioNote = "Couldn't open the microphone: no audio splits."
         }
         handle(machine.press(now))
     }
@@ -279,10 +301,12 @@ class TimerController(
             is TimerEffect.Started, is TimerEffect.InspectionStarted -> {
                 elapsedMs = 0
                 invalidatePb() // a new solve ends the celebration
+                if (effect is TimerEffect.Started) runStartedAt = (machine.state as? TimerState.Running)?.startedAt
             }
             is TimerEffect.Finished -> {
                 elapsedMs = effect.result.timeMs
-                save(effect.result)
+                val stoppedAt = (machine.state as? TimerState.Stopped)?.stoppedAt
+                save(effect.result, audioClip(runStartedAt, stoppedAt))
             }
             TimerEffect.Armed, TimerEffect.Cancelled, is TimerEffect.Split -> {}
         }
@@ -290,12 +314,29 @@ class TimerController(
 
     // ---- solves ----
 
-    private fun save(result: TimerResult) {
+    /** The solve's recording, taken at the stop, when this is an audio-split session. */
+    private class SolveAudio(val clip: AudioClip, val startedAt: Long, val input: SplitInput, val clickLevel: Double?, val whistleLevel: Double?)
+
+    private fun audioClip(startedAt: Long?, stoppedAt: Long?): SolveAudio? {
+        if (!audioSession || startedAt == null || stoppedAt == null) return null
+        val s = session ?: return null
+        val clip = mic?.takeIf { it.isOpen }?.clip(startedAt, stoppedAt, settings.audio.latencyMs) ?: return null
+        return SolveAudio(clip, startedAt, s.splitInput, settings.audio.clickLevel, settings.audio.whistleLevel)
+    }
+
+    /** Phase splits found in [audio]: onsets placed on the solve's clock, the best [count] kept. */
+    private fun audioSplits(audio: SolveAudio, timeMs: Long, count: Int): List<Long> =
+        AudioSplits.find(audio.input, audio.clip.samples, audio.clip.sampleRate, audio.clickLevel, audio.whistleLevel, timeMs, count) { i ->
+            (audio.clip.nanosOf(i) - audio.startedAt) / 1_000_000L
+        }
+
+    private fun save(result: TimerResult, audio: SolveAudio? = null) {
         val session = session ?: return
         val timeMs = result.timeMs
         val penalty = result.penalty
+        val audioWanted = audioSession
         // Split i ends phase i. The phases were read when the solve started, so the counts match.
-        val splits = result.splitsMs.mapIndexed { i, offset ->
+        val keySplits = result.splitsMs.mapIndexed { i, offset ->
             Split(session.phases.getOrElse(i) { "Phase ${i + 1}" }, offset, SplitSource.MANUAL)
         }
         val mode = mode
@@ -308,6 +349,19 @@ class TimerController(
         val decimals = settings.decimals
         val epoch = ++pbEpoch
         scope.launch {
+            val splits = if (!audioWanted) keySplits else {
+                val wanted = session.phases.size - 1
+                val found = if (audio == null) emptyList() else withContext(Dispatchers.Default) { audioSplits(audio, timeMs, wanted) }
+                if (audio != null || mic != null) {
+                    audioNote = when {
+                        audio == null && mic?.isOpen != true -> "Couldn't open the microphone: no audio splits."
+                        audio == null -> "No recording for this solve: no audio splits."
+                        found.size < wanted -> "Heard ${found.size} of $wanted splits. Add the rest in the split editor."
+                        else -> null
+                    }
+                }
+                found.mapIndexed { i, offset -> Split(session.phases[i], offset, SplitSource.AUDIO) }
+            }
             val (history, solve, completed) = saveLock.withLock {
                 val prior = container.solves.observeSession(session.id).first()
                 // The category: every session with this event and category, like the "All" stats.

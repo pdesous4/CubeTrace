@@ -31,6 +31,12 @@ data class PhaseSummary(
     val solveIndices: List<Int>,
     /** Phase durations (ms) of each split solve, parallel to [solveIndices]. */
     val durations: List<List<Long>>,
+    /** Solves left out as DNFs (checked first, so a DNF with splits counts here). */
+    val skippedDnf: Int = 0,
+    /** Solves left out because they have no splits. */
+    val skippedNoSplits: Int = 0,
+    /** Solves left out because their splits don't fit the phases (another phase count, or bad offsets). */
+    val skippedMismatch: Int = 0,
 ) {
     val count: Int get() = solveIndices.size
 
@@ -44,9 +50,15 @@ fun phaseSummary(solves: List<Solve>, phases: List<String>): PhaseSummary? {
     if (phases.size < Phases.MIN) return null
     val indices = ArrayList<Int>()
     val durations = ArrayList<List<Long>>()
+    var dnf = 0
+    var noSplits = 0
+    var mismatch = 0
     solves.forEachIndexed { i, s ->
-        if (s.isDnf) return@forEachIndexed
-        val d = s.phaseDurations(phases.size) ?: return@forEachIndexed
+        when {
+            s.isDnf -> { dnf++; return@forEachIndexed }
+            s.splits.isEmpty() -> { noSplits++; return@forEachIndexed }
+        }
+        val d = s.phaseDurations(phases.size) ?: run { mismatch++; return@forEachIndexed }
         indices += i
         durations += d
     }
@@ -64,5 +76,5 @@ fun phaseSummary(solves: List<Solve>, phases: List<String>): PhaseSummary? {
             share = if (total > 0) means[p] / total else Double.NaN,
         )
     }
-    return PhaseSummary(phases, rows, indices, durations)
+    return PhaseSummary(phases, rows, indices, durations, dnf, noSplits, mismatch)
 }

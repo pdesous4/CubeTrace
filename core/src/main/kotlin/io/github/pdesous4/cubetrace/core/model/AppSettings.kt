@@ -43,6 +43,7 @@ data class AppSettings(
     /** Session sidebar groups the user collapsed, by [sessionGroupKey]. */
     val collapsedGroups: Set<String> = emptySet(),
     val trainer: TrainerSettings = TrainerSettings(),
+    val audio: AudioSettings = AudioSettings(),
 ) {
     init {
         require(armDelayMs in 300..550) { "armDelayMs must be 300..550" }
@@ -96,4 +97,17 @@ data class TrainerSettings(
     val selected: Set<String> = emptySet(),
     /** Pick slow and unseen cases more often. */
     val weighted: Boolean = true,
+)
+
+/**
+ * Microphone splits (plan §5.9). [device] is the input's name (null = the system default).
+ * [latencyMs] is how much later than the sound the audio is timestamped, measured by calibration.
+ * [clickLevel] and [whistleLevel] are the detector floors from calibration (null = defaults).
+ */
+@Serializable
+data class AudioSettings(
+    val device: String? = null,
+    val latencyMs: Int = 0,
+    val clickLevel: Double? = null,
+    val whistleLevel: Double? = null,
 )

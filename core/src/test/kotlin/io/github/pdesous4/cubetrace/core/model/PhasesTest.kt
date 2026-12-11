@@ -53,6 +53,7 @@ class PhasesTest {
         )
         val summary = assertNotNull(phaseSummary(solves, Phases.CFOP))
         assertEquals(listOf(0, 1), summary.solveIndices)
+        assertEquals(Triple(1, 1, 1), Triple(summary.skippedDnf, summary.skippedNoSplits, summary.skippedMismatch))
         assertEquals(listOf(1_500.0, 5_500.0, 2_000.0, 2_000.0), summary.rows.map { it.mean })
         assertEquals(listOf(1_000.0, 5_000.0, 2_000.0, 2_000.0), summary.rows.map { it.best })
         assertEquals(1.0, summary.rows.sumOf { it.share }, 1e-9)

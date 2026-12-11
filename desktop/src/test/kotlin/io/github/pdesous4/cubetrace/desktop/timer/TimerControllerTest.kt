@@ -308,4 +308,67 @@ class TimerControllerTest {
         timer.cancel(); settle()
         assertTrue(saved(session).isEmpty())
     }
+
+    /** A microphone that "hears" claps [clapsAfterMs] after the start of whatever it is asked for. */
+    private class FakeMic(private val clapsAfterMs: List<Int>) : io.github.pdesous4.cubetrace.desktop.audio.SplitMic {
+        override var isOpen = false
+        var opened = 0
+        override fun open(device: String?): Boolean { isOpen = true; opened++; return true }
+        override fun close() { isOpen = false }
+        override fun clip(fromNanos: Long, toNanos: Long, latencyMs: Int): io.github.pdesous4.cubetrace.desktop.audio.AudioClip {
+            val rate = 16_000
+            val r = kotlin.random.Random(4)
+            val x = FloatArray(((toNanos - fromNanos) / 1_000_000L * rate / 1000).toInt()) { (r.nextDouble(-1.0, 1.0) * 0.005).toFloat() }
+            for (ms in clapsAfterMs) {
+                val at = ms * rate / 1000
+                for (i in 0 until 600) if (at + i < x.size) x[at + i] += (r.nextDouble(-1.0, 1.0) * 0.6 * kotlin.math.exp(-i / 120.0)).toFloat()
+            }
+            return io.github.pdesous4.cubetrace.desktop.audio.AudioClip(x, rate, fromNanos)
+        }
+    }
+
+    @Test fun `in a clap session the stop key only stops and the splits come from the recording`() = runBlocking {
+        val mic = FakeMic(clapsAfterMs = listOf(2_000, 4_500, 6_000))
+        val audioTimer = TimerController(container, ScrambleQueue(FakeScrambler(), scope), scope, clock = { 1_000 }, mic = mic)
+        val created = container.sessions.create("Claps", "333", phases = listOf("Cross", "F2L", "OLL", "PLL"))
+        container.sessions.setSplitInput(created.id, io.github.pdesous4.cubetrace.core.model.SplitInput.SOUND)
+        val session = container.sessions.get(created.id)!!
+        audioTimer.bind(session, SolveMode.PRACTICE, AppSettings())
+        settle()
+
+        audioTimer.press(t); t += 400.ms
+        audioTimer.onFrame(t)
+        audioTimer.release(t); t += 8_000.ms
+        audioTimer.press(t); t += 50.ms // one press stops: no key splits
+        audioTimer.release(t)
+        settle()
+
+        val s = saved(session).single()
+        assertEquals(8_000L, s.timeMs)
+        assertEquals(listOf("Cross", "F2L", "OLL"), s.splits.map { it.phase })
+        assertTrue(s.splits.zip(listOf(2_000L, 4_500L, 6_000L)).all { (sp, want) -> kotlin.math.abs(sp.offsetMs - want) <= 5 }, "${s.splits}")
+        assertTrue(s.splits.all { it.source == io.github.pdesous4.cubetrace.core.model.SplitSource.AUDIO })
+        assertNull(audioTimer.audioNote)
+        assertEquals(1, mic.opened)
+
+        // Switching to a session without audio splits turns the microphone off.
+        audioTimer.bind(container.sessions.create("Plain", "333"), SolveMode.PRACTICE, AppSettings())
+        assertTrue(!mic.isOpen)
+    }
+
+    @Test fun `missing claps leave fewer splits and a note`() = runBlocking {
+        val mic = FakeMic(clapsAfterMs = listOf(3_000))
+        val audioTimer = TimerController(container, ScrambleQueue(FakeScrambler(), scope), scope, clock = { 1_000 }, mic = mic)
+        val created = container.sessions.create("Claps", "333", phases = listOf("Cross", "F2L", "OLL", "PLL"))
+        container.sessions.setSplitInput(created.id, io.github.pdesous4.cubetrace.core.model.SplitInput.SOUND)
+        audioTimer.bind(container.sessions.get(created.id)!!, SolveMode.PRACTICE, AppSettings())
+        settle()
+        audioTimer.press(t); t += 400.ms
+        audioTimer.onFrame(t)
+        audioTimer.release(t); t += 7_000.ms
+        audioTimer.press(t); audioTimer.release(t + 50.ms)
+        settle()
+        assertEquals(listOf("Cross"), saved(created).single().splits.map { it.phase })
+        assertEquals("Heard 1 of 3 splits. Add the rest in the split editor.", audioTimer.audioNote)
+    }
 }

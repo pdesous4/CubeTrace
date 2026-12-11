@@ -47,6 +47,11 @@ tasks.test {
         systemProperty("cubetrace.logos", "true")
         outputs.upToDateWhen { false }
     }
+    // -Pmic makes MicCheckTest record 5 s from the microphone and report levels and claps heard.
+    if (providers.gradleProperty("mic").isPresent) {
+        systemProperty("cubetrace.mic", providers.gradleProperty("mic").get())
+        outputs.upToDateWhen { false }
+    }
     // -Picons=<dir> makes IconTest render the app icon (.ico and .png) into <dir>.
     providers.gradleProperty("icons").orNull?.let {
         systemProperty("cubetrace.icons", rootProject.file(it).absolutePath)

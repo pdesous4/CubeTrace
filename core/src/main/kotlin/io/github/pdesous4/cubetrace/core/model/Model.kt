@@ -14,6 +14,26 @@ enum class SolveMode { PRACTICE, COMP }
 /** How a split was captured. */
 enum class SplitSource { MANUAL, AUDIO, SMART_CUBE }
 
+/**
+ * What marks the end of each phase in a session with phases: the stop key, or a sound picked up by
+ * the microphone (plan §5.9). Audio splits are found in the solve's recording after the stop.
+ */
+enum class SplitInput(val label: String) {
+    KEY("Stop key"),
+    /** A clap, click or whistle: any of them marks a phase end. */
+    SOUND("Clap, click or whistle");
+
+    val isAudio: Boolean get() = this != KEY
+
+    companion object {
+        /** Reads a stored value. CLICK and WHISTLE (separate options for a while) are now [SOUND]. */
+        fun parse(name: String): SplitInput = when (name) {
+            "CLICK", "WHISTLE" -> SOUND
+            else -> entries.firstOrNull { it.name == name } ?: KEY
+        }
+    }
+}
+
 /** A phase boundary inside a solve, e.g. "cross" ended at [offsetMs] after the start. */
 data class Split(
     val phase: String,

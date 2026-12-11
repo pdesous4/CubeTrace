@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.Phases
 import io.github.pdesous4.cubetrace.core.model.SolveMode
+import io.github.pdesous4.cubetrace.core.model.SplitInput
 import io.github.pdesous4.cubetrace.core.model.sessionGroupKey
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.desktop.AppState
@@ -93,7 +94,10 @@ fun AppShell(state: AppState) {
                             Screen.CHARTS -> ChartsScreen(state)
                             Screen.JOURNAL -> JournalScreen(state)
                             Screen.DATA -> DataScreen(state)
-                            Screen.SETTINGS -> SettingsScreen(settings, state::updateSettings, onAddSample = { state.addSampleSession(); state.screen = Screen.STATS })
+                            Screen.SETTINGS -> SettingsScreen(
+                                settings, state::updateSettings, onAddSample = { state.addSampleSession(); state.screen = Screen.STATS },
+                                calibration = state.audioCalibration,
+                            )
                         }
                     }
                 }
@@ -277,13 +281,13 @@ private fun SessionSidebar(state: AppState) {
         }
     }
 
-    if (creating) SessionDialog(state, "New session", "Create", null, onDismiss = { creating = false }) { name, event, category, phases ->
-        state.createSession(name, event, category, phases)
+    if (creating) SessionDialog(state, "New session", "Create", null, onDismiss = { creating = false }) { name, event, category, phases, input ->
+        state.createSession(name, event, category, phases, input)
         creating = false
     }
     editing?.let { s ->
-        SessionDialog(state, "Edit session", "Save", s, onDismiss = { editing = null }) { name, event, category, phases ->
-            state.editSession(s.id, name, event, category, phases)
+        SessionDialog(state, "Edit session", "Save", s, onDismiss = { editing = null }) { name, event, category, phases, input ->
+            state.editSession(s.id, name, event, category, phases, input)
             editing = null
         }
     }
@@ -380,7 +384,7 @@ private fun SidebarRow(
 @Composable
 private fun SessionDialog(
     state: AppState, title: String, confirmLabel: String, initial: SessionInfo?,
-    onDismiss: () -> Unit, onDone: (String, String, String, List<String>) -> Unit,
+    onDismiss: () -> Unit, onDone: (String, String, String, List<String>, SplitInput) -> Unit,
 ) {
     val sessions by state.sessions.collectAsState()
     var name by remember { mutableStateOf(initial?.name ?: "") }
@@ -392,6 +396,8 @@ private fun SessionDialog(
     var preset by remember { mutableStateOf(if (initialPhases.isEmpty()) null else Phases.preset(initialPhases)?.name ?: CUSTOM) }
     var customText by remember { mutableStateOf(initialPhases.takeIf { Phases.preset(it) == null }.orEmpty().joinToString(", ")) }
     var splitsOpen by remember { mutableStateOf(false) }
+    var input by remember { mutableStateOf(initial?.splitInput ?: SplitInput.KEY) }
+    var inputOpen by remember { mutableStateOf(false) }
     val phases = when (preset) {
         null -> emptyList()
         CUSTOM -> Phases.parse(customText)
@@ -450,10 +456,26 @@ private fun SessionDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                if (preset != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Mark with", Modifier.width(80.dp))
+                        Box {
+                            TextButton(onClick = { inputOpen = true }) { Text("${input.label}  ▾") }
+                            DropdownMenu(expanded = inputOpen, onDismissRequest = { inputOpen = false }) {
+                                SplitInput.entries.forEach { i ->
+                                    DropdownMenuItem(text = { Text(i.label) }, onClick = { input = i; inputOpen = false })
+                                }
+                            }
+                        }
+                    }
+                }
                 Text(
                     when {
                         preset == null -> "With splits, the stop key marks the end of each phase and the last press stops the timer."
                         phases.isEmpty() -> "Enter ${Phases.MIN} to ${Phases.MAX} phase names."
+                        input.isAudio -> "Clap, click or whistle at the end of " +
+                            "${phases.dropLast(1).joinToString(", ")}; the stop key only stops. The microphone listens while the timer runs " +
+                            "and the splits are found right after the stop (calibrate in Settings). Fix any in the split editor."
                         else -> "Press the stop key ${phases.size} times: at the end of ${phases.dropLast(1).joinToString(", ")}, then to stop. " +
                             "Changing the phases later keeps recorded splits; per-phase stats use solves whose split count fits."
                     },
@@ -464,7 +486,7 @@ private fun SessionDialog(
         confirmButton = {
             TextButton(
                 enabled = preset != CUSTOM || phases.isNotEmpty(),
-                onClick = { onDone(name, event, category, phases) },
+                onClick = { onDone(name, event, category, phases, if (phases.isEmpty()) SplitInput.KEY else input) },
             ) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

@@ -3,11 +3,18 @@ package io.github.pdesous4.cubetrace.desktop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import io.github.pdesous4.cubetrace.core.model.AppSettings
 import io.github.pdesous4.cubetrace.core.detect.Calibration
 
 import io.github.pdesous4.cubetrace.core.model.Categories
+import io.github.pdesous4.cubetrace.core.model.SplitInput
+import io.github.pdesous4.cubetrace.desktop.audio.MicRecorder
+import io.github.pdesous4.cubetrace.desktop.audio.AudioCalibration
 import io.github.pdesous4.cubetrace.core.model.StatsScope
 import io.github.pdesous4.cubetrace.core.scramble.TNoodleScrambler
 import io.github.pdesous4.cubetrace.desktop.data.ImportExport
@@ -138,10 +145,14 @@ data class SessionStats(
 class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     var screen by mutableStateOf(Screen.TIMER)
 
+    /** The microphone, shared by audio splits and their calibration. Opened only when used. */
+    val mic = MicRecorder()
+
     // The stats flows are declared below; the lambda only reads them after construction.
     val timer = TimerController(
         container, ScrambleQueue(TNoodleScrambler(), scope), scope,
         cachedStats = { listOfNotNull(sessionStats.value, stats.value) },
+        mic = mic,
     )
 
     /** Import, export and backups. */
@@ -158,8 +169,20 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     var calibrationFinished by mutableStateOf(false)
 
     /** Window-level key handler: timer keys work on the timer screen, and on the Train screen while practising. */
-    fun onKey(event: KeyEvent): Boolean =
-        (screen == Screen.TIMER || (screen == Screen.TRAIN && trainer.practising != null)) && timer.onKey(event)
+    fun onKey(event: KeyEvent): Boolean {
+        // The audio latency test takes space presses (key repeats while held don't count).
+        if (audioCalibration.wantsKeys && event.key == Key.Spacebar) {
+            if (event.type == KeyEventType.KeyDown && !calibrationSpaceHeld) audioCalibration.keyPressed(System.nanoTime())
+            calibrationSpaceHeld = event.type == KeyEventType.KeyDown
+            return true
+        }
+        return (screen == Screen.TIMER || (screen == Screen.TRAIN && trainer.practising != null)) && timer.onKey(event)
+    }
+
+    private var calibrationSpaceHeld = false
+
+    /** Audio split calibration (Settings). Declared lazily: it reads [settings], set up further down. */
+    val audioCalibration: AudioCalibration by lazy { AudioCalibration(mic, scope, { settings.value }, ::updateSettings) }
 
     fun abandonRound(roundId: String) {
         scope.launch { container.rounds.abandon(roundId) }
@@ -372,9 +395,13 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
 
     fun setStatsScope(value: StatsScope) = updateSettings { it.copy(statsScope = value) }
 
-    fun createSession(name: String, event: String, category: String = Categories.FULL, phases: List<String> = emptyList()) {
+    fun createSession(
+        name: String, event: String, category: String = Categories.FULL, phases: List<String> = emptyList(),
+        splitInput: SplitInput = SplitInput.KEY,
+    ) {
         scope.launch {
             val s = container.sessions.create(name.trim().ifEmpty { eventName(event) }, event, Categories.normalize(category), phases)
+            if (splitInput != SplitInput.KEY) container.sessions.setSplitInput(s.id, splitInput)
             // Open its group in the sidebar, so the new session isn't hidden in a collapsed one.
             val key = sessionGroupKey(s.event, s.category)
             container.settings.update { it.copy(currentSessionId = s.id, collapsedGroups = it.collapsedGroups - key) }
@@ -396,7 +423,7 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     }
 
     /** Saves the edit-session dialog, writing only the fields that changed. */
-    fun editSession(id: String, name: String, event: String, category: String, phases: List<String>) {
+    fun editSession(id: String, name: String, event: String, category: String, phases: List<String>, splitInput: SplitInput) {
         val s = sessions.value.firstOrNull { it.id == id } ?: return
         val cat = Categories.normalize(category)
         val ph = Phases.normalize(phases)
@@ -405,6 +432,7 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
             if (event != s.event) container.sessions.setEvent(id, event)
             if (cat != s.category) container.sessions.setCategory(id, cat)
             if (ph != s.phases) container.sessions.setPhases(id, ph)
+            if (splitInput != s.splitInput) container.sessions.setSplitInput(id, splitInput)
         }
     }
 

@@ -7,6 +7,7 @@ import io.github.pdesous4.cubetrace.core.detect.DetectLabel
 import io.github.pdesous4.cubetrace.core.model.Penalty
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.Split
+import io.github.pdesous4.cubetrace.core.model.SplitInput
 import io.github.pdesous4.cubetrace.core.train.CaseStatus
 import io.github.pdesous4.cubetrace.core.train.TrainerCaseState
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +31,8 @@ data class SessionInfo(
     val category: String = Categories.FULL,
     /** Phases the timer splits solves into; empty = no splits. See [io.github.pdesous4.cubetrace.core.model.Phases]. */
     val phases: List<String> = emptyList(),
+    /** What marks the end of each phase: the stop key or a sound (plan §5.9). Only used with [phases]. */
+    val splitInput: SplitInput = SplitInput.KEY,
 )
 
 /** A soft-deleted session that can be restored. */
@@ -53,6 +56,8 @@ interface SessionRepository {
 
     /** Sets the phases the timer splits solves into (empty = no splits). Recorded splits are kept. */
     suspend fun setPhases(id: String, phases: List<String>)
+
+    suspend fun setSplitInput(id: String, input: SplitInput)
 
     suspend fun setCategory(id: String, category: String)
 
@@ -152,6 +157,9 @@ interface TrainerRepository {
     suspend fun all(): List<TrainerCaseState>
 
     suspend fun setStatus(caseKey: String, status: CaseStatus)
+
+    /** Sets every case in [caseKeys] to [status], in one transaction. */
+    suspend fun setStatuses(caseKeys: Collection<String>, status: CaseStatus)
 
     /** The chosen alg; null goes back to the default. */
     suspend fun setAlg(caseKey: String, alg: String?)

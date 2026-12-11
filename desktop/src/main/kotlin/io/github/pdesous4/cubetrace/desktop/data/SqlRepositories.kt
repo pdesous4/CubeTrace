@@ -12,6 +12,7 @@ import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.SolveMode
 import io.github.pdesous4.cubetrace.core.model.SolveSource
 import io.github.pdesous4.cubetrace.core.model.Split
+import io.github.pdesous4.cubetrace.core.model.SplitInput
 import io.github.pdesous4.cubetrace.core.model.SplitSource
 import io.github.pdesous4.cubetrace.core.model.newId
 import io.github.pdesous4.cubetrace.core.detect.DetectLabel
@@ -54,8 +55,8 @@ class SqlSessionRepository(
             .asFlow().mapToList(io)
 
     override fun observeDeleted(): Flow<List<DeletedSession>> =
-        q.selectDeleted { id, name, event, sortOrder, category, phases, deletedAt ->
-            DeletedSession(sessionInfo(id, name, event, sortOrder, category, phases), deletedAt ?: 0)
+        q.selectDeleted { id, name, event, sortOrder, category, phases, splitInput, deletedAt ->
+            DeletedSession(sessionInfo(id, name, event, sortOrder, category, phases, splitInput), deletedAt ?: 0)
         }.asFlow().mapToList(io)
 
     override suspend fun get(id: String): SessionInfo? = withContext(io) {
@@ -76,6 +77,8 @@ class SqlSessionRepository(
 
     override suspend fun setPhases(id: String, phases: List<String>) =
         io.exec { q.setPhases(Phases.toJson(Phases.normalize(phases)), clock(), id) }
+
+    override suspend fun setSplitInput(id: String, input: SplitInput) = io.exec { q.setSplitInput(input.name, clock(), id) }
 
     override suspend fun setCategory(id: String, category: String) = io.exec { q.setCategory(category, clock(), id) }
 
@@ -280,8 +283,11 @@ private fun SolveRow.toModel(splits: List<Split>) = Solve(
     trainingCase = training_case,
 )
 
-private fun sessionInfo(id: String, name: String, event: String, sortOrder: Long, category: String, phases: String) =
-    SessionInfo(id, name, event, sortOrder.toInt(), category, Phases.fromJson(phases))
+private fun sessionInfo(id: String, name: String, event: String, sortOrder: Long, category: String, phases: String, splitInput: String) =
+    SessionInfo(
+        id, name, event, sortOrder.toInt(), category, Phases.fromJson(phases),
+        SplitInput.parse(splitInput),
+    )
 
 private fun SplitRow.toModel() = Split(phase, offset_ms, SplitSource.valueOf(source), edited != 0L)
 
@@ -305,6 +311,11 @@ class SqlTrainerRepository(
     override suspend fun all(): List<TrainerCaseState> = withContext(io) { q.selectAll(::trainerState).executeAsList() }
 
     override suspend fun setStatus(caseKey: String, status: CaseStatus) = io.exec { q.upsertStatus(caseKey, status.name, clock()) }
+
+    override suspend fun setStatuses(caseKeys: Collection<String>, status: CaseStatus) = withContext(io) {
+        val now = clock()
+        db.transaction { for (key in caseKeys) q.upsertStatus(key, status.name, now) }
+    }
 
     override suspend fun setAlg(caseKey: String, alg: String?) = io.exec { q.upsertAlg(caseKey, alg?.trim()?.ifEmpty { null }, clock()) }
 

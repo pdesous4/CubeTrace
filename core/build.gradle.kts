@@ -17,4 +17,11 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // -PcaseAlgs=<file> makes GenerateCaseAlgsTest search algs for every case and write them to <file>.
+    providers.gradleProperty("caseAlgs").orNull?.let {
+        systemProperty("cubetrace.caseAlgs", rootProject.file(it).absolutePath)
+        maxHeapSize = "3g"
+        testLogging.showStandardStreams = true
+        outputs.upToDateWhen { false }
+    }
 }

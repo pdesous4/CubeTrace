@@ -56,7 +56,10 @@ class TrainingScrambler(private val random: Random = Random.Default) {
 
     /** One of [case]'s states with random AUFs (and random permutation for OLL, random LL for F2L). */
     fun forCase(case: AlgCase, crossColor: Face = Face.U, alg: String = case.alg): TrainingScramble {
-        val undo = parseTurns(alg).inverseTurns()
+        val turns = parseTurns(alg)
+        // As in AlgCase.state: undo the alg from the grip it ends in, since it may rotate the cube.
+        val end = Cube3.SOLVED.applyTurns(turns)
+        val undo = Cube3.ROTATIONS.first { end.applyTurns(it).centresHome }.inverseTurns() + turns.inverseTurns()
         val start = when (case.set) {
             CaseSet.PLL -> Cube3.SOLVED.apply(auf())
             CaseSet.OLL -> randomPermutedLastLayer()

@@ -29,6 +29,7 @@ Open-source (GPL-3.0) local-first desktop app for Rubik's cube solvers: a timer,
 - The timer state machine takes event times in nanoseconds; inspection over 15 s is +2, over 17 s is DNF.
 - Splits: a session's `phases` (empty = none) make the stop key record N-1 splits before stopping. `Split` i ends phase i, offset from the start; phase times come from the raw time (a +2 is in no phase). Per-phase stats (`core/stats/PhaseStats.kt`) match splits by position. csTimer stores multi-phase splits newest first after the total.
 - Audio splits: a session's `splitInput` (KEY or SOUND; a clap, click or whistle all count). In an audio session the stop key only stops, and `core/audio` finds the splits in the solve's recording right after the stop (detectors are streaming, so live use can reuse them). The mic code lives in `desktop/audio` behind `SplitMic`, so tests use a fake.
+- Split photos ("Verify splits"): `desktop/vision/CameraRecorder` (OpenCV via `org.bytedeco:opencv`, Windows natives) behind `SplitCamera`. Never persisted: off at launch and on session change; only the last solve's frames are kept, in memory.
 
 ## Working with the user
 - Ask about big decisions (platform, stack, scope) before building. Don't jump straight to code.

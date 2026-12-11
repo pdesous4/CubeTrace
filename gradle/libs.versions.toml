@@ -5,6 +5,10 @@ coroutines = "1.11.0"
 serialization = "1.13.0"
 sqldelight = "2.4.1"
 tnoodle = "0.20.0"
+# Camera (split photos now, Phase 9 vision later): the JavaCV project's OpenCV bindings, Windows natives only.
+javacpp = "1.5.14"
+opencv = "4.14.0-1.5.14"
+openblas = "0.3.34-1.5.14"
 
 [libraries]
 compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose" }
@@ -18,6 +22,9 @@ sqldelight-coroutines = { module = "app.cash.sqldelight:coroutines-extensions", 
 sqldelight-sqlite-dialect = { module = "app.cash.sqldelight:sqlite-3-38-dialect", version.ref = "sqldelight" }
 tnoodle-scrambles = { module = "org.worldcubeassociation.tnoodle:lib-scrambles", version.ref = "tnoodle" }
 tnoodle-min2phase = { module = "org.worldcubeassociation.tnoodle:scrambler-min2phase", version.ref = "tnoodle" }
+bytedeco-javacpp = { module = "org.bytedeco:javacpp", version.ref = "javacpp" }
+bytedeco-opencv = { module = "org.bytedeco:opencv", version.ref = "opencv" }
+bytedeco-openblas = { module = "org.bytedeco:openblas", version.ref = "openblas" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

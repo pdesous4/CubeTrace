@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -133,6 +134,7 @@ fun TimerScreen(state: AppState) {
                             )
                         }
                         timer.audioNote?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        if (timer.phases.size >= 2) VerifySplitsToggle(state)
                     }
                 }
                 val pb = timer.pbEvent
@@ -286,6 +288,9 @@ internal fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<
     }
     if (last == null) return
     val phaseNames = phaseNamesFor(last, timer.phases)
+    // The last solve's photos ("Verify splits"), checked with the Check splits button.
+    val photos = timer.photos?.takeIf { it.solveId == last.id }
+    var checkingSplits by remember(last.id) { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         SingleChoiceSegmentedButtonRow {
             listOf(Penalty.OK to "OK", Penalty.PLUS2 to "+2", Penalty.DNF to "DNF").forEachIndexed { i, [p, label] ->
@@ -300,8 +305,21 @@ internal fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<
         if (ModeRules.canDelete(last, rounds)) OutlinedButton(onClick = timer::deleteLast) { Text("Delete  ^Del") }
         if (ModeRules.canRetry(mode)) OutlinedButton(onClick = timer::retryLast) { Text("Retry  ^R") }
         if (phaseNames != null) OutlinedButton(onClick = { editingSplits = true }) { Text("Splits…") }
+        if (photos != null && phaseNames != null) Button(onClick = { checkingSplits = true }) { Text("Check splits") }
     }
     phaseNames?.let { PhaseBreakdown(last, it, decimals) }
+    timer.photoNote?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (checkingSplits && photos != null && phaseNames != null) {
+        DisposableEffect(Unit) {
+            timer.keysEnabled = false
+            onDispose { timer.keysEnabled = true }
+        }
+        CheckSplitsDialog(
+            last, phaseNames, photos, decimals,
+            onEdit = { checkingSplits = false; editingSplits = true },
+            onDismiss = { checkingSplits = false },
+        )
+    }
     if (last.comment.isNotBlank()) Text("“${last.comment}”", color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     if (editingSplits && phaseNames != null) {
@@ -310,7 +328,10 @@ internal fun SolveActions(timer: TimerController, mode: SolveMode, rounds: List<
             timer.keysEnabled = false
             onDispose { timer.keysEnabled = true }
         }
-        SplitEditorDialog(last, phaseNames, decimals, onSave = timer::setSplits, onDismiss = { editingSplits = false })
+        SplitEditorDialog(
+            last, phaseNames, decimals, onSave = timer::setSplits, onDismiss = { editingSplits = false },
+            photoAt = photos?.let { p -> p::at },
+        )
     }
 
     if (commenting) {

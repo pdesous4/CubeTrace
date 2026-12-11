@@ -14,6 +14,7 @@ import io.github.pdesous4.cubetrace.core.detect.Calibration
 import io.github.pdesous4.cubetrace.core.model.Categories
 import io.github.pdesous4.cubetrace.core.model.SplitInput
 import io.github.pdesous4.cubetrace.desktop.audio.MicRecorder
+import io.github.pdesous4.cubetrace.desktop.vision.CameraRecorder
 import io.github.pdesous4.cubetrace.desktop.audio.AudioCalibration
 import io.github.pdesous4.cubetrace.core.model.StatsScope
 import io.github.pdesous4.cubetrace.core.scramble.TNoodleScrambler
@@ -59,6 +60,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** One calibration step: [needed] more solves of [category], recorded into [sessionId]. */
 data class CalibrationStep(val category: String, val sessionId: String, val needed: Int, val startCount: Int)
@@ -148,11 +150,15 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
     /** The microphone, shared by audio splits and their calibration. Opened only when used. */
     val mic = MicRecorder()
 
+    /** The camera for split photos. Opened only while "Verify splits" is on. */
+    val camera = CameraRecorder()
+
     // The stats flows are declared below; the lambda only reads them after construction.
     val timer = TimerController(
         container, ScrambleQueue(TNoodleScrambler(), scope), scope,
         cachedStats = { listOfNotNull(sessionStats.value, stats.value) },
         mic = mic,
+        camera = camera,
     )
 
     /** Import, export and backups. */
@@ -520,6 +526,44 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
             val s = container.sessions.create(sample.name, "333", phases = sample.phases)
             container.solves.addAll(s.id, sample.solves.map { it.copy(id = newId()) })
             container.settings.update { it.copy(currentSessionId = s.id, currentMode = SolveMode.PRACTICE) }
+        }
+    }
+
+    /** True while the camera is being opened for "Verify splits". */
+    var cameraOpening by mutableStateOf(false)
+        private set
+
+    /** Why the camera couldn't be opened, until the next try. */
+    var cameraError by mutableStateOf<String?>(null)
+        private set
+
+    /** True while the align dialog is showing (it opens whenever photos are turned on). */
+    var aligningCamera by mutableStateOf(false)
+
+    /**
+     * Turns "Verify splits" on: opens camera [index] (the saved one by default) off the UI thread,
+     * then shows the align dialog. Off closes the camera.
+     */
+    fun setVerifySplits(on: Boolean, index: Int = settings.value.cameraIndex) {
+        if (!on) {
+            timer.verify(false)
+            aligningCamera = false
+            return
+        }
+        cameraOpening = true
+        cameraError = null
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { camera.open(index) }
+            cameraOpening = false
+            if (ok) {
+                if (index != settings.value.cameraIndex) updateSettings { it.copy(cameraIndex = index) }
+                timer.verify(true)
+                aligningCamera = true
+            } else {
+                cameraError = "Couldn't open camera ${index + 1}. Check that it's plugged in, not used by another app, and allowed in " +
+                    "Windows (Settings → Privacy & security → Camera → Let desktop apps access your camera)."
+                if (timer.verifySplits) timer.verify(false)
+            }
         }
     }
 

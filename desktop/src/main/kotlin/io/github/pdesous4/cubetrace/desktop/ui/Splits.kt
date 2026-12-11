@@ -98,7 +98,11 @@ fun SplitEditorDialog(
     decimals: Int,
     onSave: (List<Split>) -> Unit,
     onDismiss: () -> Unit,
+    /** The photo at a moment of the solve (ms after the start), when it was recorded with "Verify splits". */
+    photoAt: ((Long) -> ByteArray?)? = null,
 ) {
+    /** The marker last clicked or dragged: its photo is shown, following the drag. */
+    var focused by remember(solve.id) { mutableIntStateOf(0) }
     val original = solve.splits.sortedBy { it.offsetMs }.takeIf { it.size == names.size - 1 }
     val offsets = remember(solve.id) {
         mutableStateListOf<Long>().apply {
@@ -130,11 +134,18 @@ fun SplitEditorDialog(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                SplitTimeline(solve.timeMs, offsets, names, decimals, onMove = ::move)
+                SplitTimeline(solve.timeMs, offsets, names, decimals, onMove = ::move, onFocus = { focused = it })
                 Text(
-                    "Drag a marker, or click one and use ←/→ (Shift for bigger steps).",
+                    "Drag a marker, or click one and use ←/→ (Shift for bigger steps)." +
+                        if (photoAt != null) " The photo shows the cube at the selected marker." else "",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (photoAt != null && focused in offsets.indices) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Photo(photoAt(offsets[focused]), 240.dp)
+                        Text("End of ${names[focused]} at ${formatTime(offsets[focused], decimals)}", fontFamily = FontFamily.Monospace)
+                    }
+                }
                 offsets.indices.forEach { i ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("${names[i]} ends at", Modifier.width(170.dp))
@@ -189,7 +200,10 @@ fun SplitEditorDialog(
 
 /** The solve as a bar of phase segments with draggable boundary markers. */
 @Composable
-private fun SplitTimeline(timeMs: Long, offsets: List<Long>, names: List<String>, decimals: Int, onMove: (Int, Long) -> Unit) {
+private fun SplitTimeline(
+    timeMs: Long, offsets: List<Long>, names: List<String>, decimals: Int, onMove: (Int, Long) -> Unit,
+    onFocus: (Int) -> Unit = {},
+) {
     val colors = LocalChartColors.current
     val scheme = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer()
@@ -219,7 +233,7 @@ private fun SplitTimeline(timeMs: Long, offsets: List<Long>, names: List<String>
                 fun nearest(x: Float) = offsets.indices.minByOrNull { abs(xOf(offsets[it]) - x) }
                     ?.takeIf { abs(xOf(offsets[it]) - x) < 16.dp.toPx() } ?: -1
                 detectDragGestures(
-                    onDragStart = { p -> dragging = nearest(p.x); if (dragging >= 0) { selected = dragging; focus.requestFocus() } },
+                    onDragStart = { p -> dragging = nearest(p.x); if (dragging >= 0) { selected = dragging; onFocus(dragging); focus.requestFocus() } },
                     onDragEnd = { dragging = -1 },
                     onDragCancel = { dragging = -1 },
                 ) { change, _ -> if (dragging >= 0) { change.consume(); onMove(dragging, msOf(change.position.x)) } }
@@ -229,6 +243,7 @@ private fun SplitTimeline(timeMs: Long, offsets: List<Long>, names: List<String>
                 detectTapGestures { p ->
                     selected = offsets.indices.minByOrNull { abs(xOf(offsets[it]) - p.x) }
                         ?.takeIf { abs(xOf(offsets[it]) - p.x) < 16.dp.toPx() } ?: -1
+                    if (selected >= 0) onFocus(selected)
                     focus.requestFocus()
                 }
             },

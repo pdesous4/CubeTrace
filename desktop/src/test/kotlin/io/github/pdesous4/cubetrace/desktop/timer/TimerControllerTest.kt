@@ -371,4 +371,65 @@ class TimerControllerTest {
         assertEquals(listOf("Cross"), saved(created).single().splits.map { it.phase })
         assertEquals("Heard 1 of 3 splits. Add the rest in the split editor.", audioTimer.audioNote)
     }
+
+    /** A camera whose "frames" the test adds by hand, with the test clock's times. */
+    private class FakeCamera : io.github.pdesous4.cubetrace.desktop.vision.SplitCamera {
+        override var isOpen = true
+        private var keeping = false
+        private val frames = mutableListOf<io.github.pdesous4.cubetrace.desktop.vision.TimedFrame>()
+        fun frame(nanos: Long, id: Int) { if (keeping) frames += io.github.pdesous4.cubetrace.desktop.vision.TimedFrame(nanos, byteArrayOf(id.toByte())) }
+        override fun beginSolve() { keeping = true; frames.clear() }
+        override fun endSolve() = io.github.pdesous4.cubetrace.desktop.vision.FrameLog(frames.toList()).also { keeping = false; frames.clear() }
+        override fun close() { isOpen = false }
+    }
+
+    @Test fun `with verify on, the last solve has a photo at each split and at the stop`() = runBlocking {
+        val camera = FakeCamera()
+        val photoTimer = TimerController(container, ScrambleQueue(FakeScrambler(), scope), scope, clock = { 1_000 }, camera = camera)
+        val session = container.sessions.create("CFOP", "333", phases = listOf("Cross", "F2L", "OLL", "PLL"))
+        photoTimer.bind(session, SolveMode.PRACTICE, AppSettings())
+        settle()
+        photoTimer.verify(true)
+        assertTrue(photoTimer.verifySplits)
+
+        photoTimer.press(t); t += 400.ms
+        photoTimer.onFrame(t)
+        photoTimer.release(t)
+        val start = t
+        // A frame every 100 ms; frame id = tenths of a second into the solve.
+        for (i in 0..60) camera.frame(start + (i * 100).ms, i)
+        t += 2_000.ms; photoTimer.press(t); t += 50.ms; photoTimer.release(t)   // Cross at 2.0
+        t += 2_040.ms; photoTimer.press(t); t += 50.ms; photoTimer.release(t)   // F2L at ~4.09
+        t += 960.ms; photoTimer.press(t); t += 50.ms; photoTimer.release(t)     // OLL at ~5.1
+        t += 900.ms; photoTimer.press(t); t += 50.ms; photoTimer.release(t)     // stop at ~6.05
+        settle()
+
+        val solve = saved(session).single()
+        val photos = assertNotNull(photoTimer.photos)
+        assertEquals(solve.id, photos.solveId)
+        val ids = solve.splits.map { photos.at(it.offsetMs)!!.single().toInt() } + photos.at(solve.timeMs)!!.single().toInt()
+        assertEquals(listOf(20, 41, 51, 60), ids)
+
+        // Another session turns it off and closes the camera; the photos go with the old context.
+        photoTimer.bind(container.sessions.create("Other", "333", phases = listOf("A", "B")), SolveMode.PRACTICE, AppSettings())
+        assertTrue(!photoTimer.verifySplits && !camera.isOpen)
+        assertNull(photoTimer.photos)
+    }
+
+    @Test fun `with verify off, nothing is recorded`() = runBlocking {
+        val camera = FakeCamera()
+        val photoTimer = TimerController(container, ScrambleQueue(FakeScrambler(), scope), scope, clock = { 1_000 }, camera = camera)
+        val session = container.sessions.create("CFOP", "333", phases = listOf("Cross", "F2L"))
+        photoTimer.bind(session, SolveMode.PRACTICE, AppSettings())
+        settle()
+        photoTimer.press(t); t += 400.ms
+        photoTimer.onFrame(t)
+        photoTimer.release(t)
+        camera.frame(t, 1)
+        t += 1_000.ms; photoTimer.press(t); t += 50.ms; photoTimer.release(t)
+        t += 1_000.ms; photoTimer.press(t); t += 50.ms; photoTimer.release(t)
+        settle()
+        assertEquals(1, saved(session).size)
+        assertNull(photoTimer.photos)
+    }
 }

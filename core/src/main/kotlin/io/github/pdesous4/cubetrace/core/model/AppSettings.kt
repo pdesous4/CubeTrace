@@ -44,6 +44,8 @@ data class AppSettings(
     val collapsedGroups: Set<String> = emptySet(),
     val trainer: TrainerSettings = TrainerSettings(),
     val audio: AudioSettings = AudioSettings(),
+    /** The camera for split photos (0 = the first one found). Remembered; turning photos on is not. */
+    val cameraIndex: Int = 0,
 ) {
     init {
         require(armDelayMs in 300..550) { "armDelayMs must be 300..550" }

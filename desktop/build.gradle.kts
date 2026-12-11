@@ -19,6 +19,11 @@ dependencies {
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.sqldelight.sqlite.driver)
     implementation(libs.sqldelight.coroutines)
+    // Camera for split photos. Natives for Windows only for now; add a classifier per OS when macOS/Linux builds come.
+    implementation(libs.bytedeco.opencv)
+    for (lib in listOf(libs.bytedeco.javacpp, libs.bytedeco.opencv, libs.bytedeco.openblas)) {
+        runtimeOnly(variantOf(lib) { classifier("windows-x86_64") })
+    }
     testImplementation(kotlin("test"))
 }
 
@@ -47,6 +52,11 @@ tasks.test {
         systemProperty("cubetrace.logos", "true")
         outputs.upToDateWhen { false }
     }
+    // -Pcamera[=N|natives] makes CameraCheckTest open camera N (or just load OpenCV) and report.
+    if (providers.gradleProperty("camera").isPresent) {
+        systemProperty("cubetrace.camera", providers.gradleProperty("camera").get())
+        outputs.upToDateWhen { false }
+    }
     // -Pmic makes MicCheckTest record 5 s from the microphone and report levels and claps heard.
     if (providers.gradleProperty("mic").isPresent) {
         systemProperty("cubetrace.mic", providers.gradleProperty("mic").get())
@@ -66,9 +76,10 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             // The bundled runtime only has the JDK modules listed here. java.sql is needed by
-            // SQLite; without it the installed app crashes on launch. Re-check with
+            // SQLite; without it the installed app crashes on launch. java.management is for JavaCPP
+            // (the camera's OpenCV bindings). Re-check with
             // ./gradlew :desktop:suggestRuntimeModules after adding dependencies.
-            modules("java.instrument", "java.sql", "jdk.unsupported")
+            modules("java.instrument", "java.management", "java.sql", "jdk.unsupported")
             packageName = "CubeTrace"
             // The release workflow passes -PappVersion from the v* tag (MSI needs MAJOR.MINOR.BUILD).
             packageVersion = providers.gradleProperty("appVersion").getOrElse("0.1.0")

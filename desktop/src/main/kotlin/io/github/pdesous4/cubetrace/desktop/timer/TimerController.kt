@@ -25,6 +25,8 @@ import io.github.pdesous4.cubetrace.core.model.SplitSource
 import io.github.pdesous4.cubetrace.core.audio.AudioSplits
 import io.github.pdesous4.cubetrace.desktop.audio.AudioClip
 import io.github.pdesous4.cubetrace.desktop.audio.SplitMic
+import io.github.pdesous4.cubetrace.desktop.vision.FrameLog
+import io.github.pdesous4.cubetrace.desktop.vision.SplitCamera
 import io.github.pdesous4.cubetrace.core.repo.SessionInfo
 import io.github.pdesous4.cubetrace.core.timer.TimerResult
 import io.github.pdesous4.cubetrace.core.stats.NewPb
@@ -72,7 +74,29 @@ class TimerController(
     private val cachedStats: () -> List<SessionStats> = { emptyList() },
     /** The microphone for audio splits; null = none (audio sessions then split nothing). */
     private val mic: SplitMic? = null,
+    /** The camera for split photos; null = none. Opened by the UI when the user turns photos on. */
+    private val camera: SplitCamera? = null,
 ) {
+    /**
+     * "Verify splits": a photo at each split and at the stop of the next solves, so the user can
+     * check when each phase really ended. Never saved: off at launch and when the session changes.
+     * The UI opens the camera before turning it on.
+     */
+    var verifySplits by mutableStateOf(false)
+        private set
+
+    fun verify(on: Boolean) {
+        verifySplits = on && camera != null
+        if (!verifySplits) camera?.close()
+    }
+
+    /** Photos of the last solve, if it was recorded: one per split and one at the stop. Only the last solve keeps them. */
+    var photos: SolvePhotos? by mutableStateOf(null)
+        private set
+
+    /** Why the last solve has no photos although "Verify splits" was on, for the timer screen. */
+    var photoNote: String? by mutableStateOf(null)
+        private set
     private val machine = TimerStateMachine()
 
     /** When the running solve started (`System.nanoTime`), for placing audio splits. */
@@ -178,6 +202,8 @@ class TimerController(
 
     /** Called whenever the session, mode or settings change. */
     fun bind(session: SessionInfo?, mode: SolveMode, settings: AppSettings) {
+        // Split photos are switched on per session: another session (or one without phases) turns them off.
+        if (verifySplits && (session?.id != this.session?.id || (session?.phases?.size ?: 0) < 2)) verify(false)
         val contextChanged = session?.id != this.session?.id || session?.event != this.session?.event || mode != this.mode ||
             session?.category != this.session?.category ||
             (settings.trainer.crossColor != this.settings.trainer.crossColor && trainingCategory(session) != null)
@@ -188,6 +214,8 @@ class TimerController(
         if (!audioSession) mic?.close()
         if (contextChanged) {
             audioNote = null
+            photos = null
+            photoNote = null
             cancel()
             spaceHeld = false
             lastSolve = null
@@ -301,14 +329,22 @@ class TimerController(
             is TimerEffect.Started, is TimerEffect.InspectionStarted -> {
                 elapsedMs = 0
                 invalidatePb() // a new solve ends the celebration
-                if (effect is TimerEffect.Started) runStartedAt = (machine.state as? TimerState.Running)?.startedAt
+                if (effect is TimerEffect.Started) {
+                    runStartedAt = (machine.state as? TimerState.Running)?.startedAt
+                    if (verifySplits && camera?.isOpen == true) camera.beginSolve()
+                }
             }
             is TimerEffect.Finished -> {
                 elapsedMs = effect.result.timeMs
                 val stoppedAt = (machine.state as? TimerState.Stopped)?.stoppedAt
-                save(effect.result, audioClip(runStartedAt, stoppedAt))
+                val frames = if (verifySplits) camera?.endSolve() else null
+                photoNote = if (verifySplits && frames == null) {
+                    "No photos for this solve: the camera sent no pictures. Click the camera picture to check it."
+                } else null
+                save(effect.result, audioClip(runStartedAt, stoppedAt), frames?.let { log -> runStartedAt?.let { FramesOfSolve(log, it) } })
             }
-            TimerEffect.Armed, TimerEffect.Cancelled, is TimerEffect.Split -> {}
+            TimerEffect.Cancelled -> { camera?.endSolve() }
+            TimerEffect.Armed, is TimerEffect.Split -> {}
         }
     }
 
@@ -330,7 +366,7 @@ class TimerController(
             (audio.clip.nanosOf(i) - audio.startedAt) / 1_000_000L
         }
 
-    private fun save(result: TimerResult, audio: SolveAudio? = null) {
+    private fun save(result: TimerResult, audio: SolveAudio? = null, frames: FramesOfSolve? = null) {
         val session = session ?: return
         val timeMs = result.timeMs
         val penalty = result.penalty
@@ -389,6 +425,7 @@ class TimerController(
             // The user may have switched session or mode meanwhile; the solve is saved but isn't theirs to edit here.
             if (this@TimerController.session?.id != session.id || this@TimerController.mode != mode) return@launch
             lastSolve = solve
+            photos = frames?.let { SolvePhotos(solve.id, it) }
             // Off the UI thread like the stats, in case the before-summary has to be computed.
             val pbs = withContext(Dispatchers.Default) {
                 val roundId = if (completed) solve.roundId else null
@@ -580,3 +617,12 @@ class TimerController(
 
 /** 3x3 training categories whose sessions get training scrambles instead of TNoodle's (plan §5.15). */
 private val TRAINING_SCRAMBLES = setOf("f2l", "oll", "ll", "pll", "ls")
+
+/** Camera frames kept during one solve, and when the timer started (`System.nanoTime`). */
+class FramesOfSolve(val log: FrameLog, val startedAt: Long)
+
+/** The last solve's photos (split verification): the frame at any moment of solve [solveId]. */
+class SolvePhotos(val solveId: String, private val frames: FramesOfSolve) {
+    /** The JPEG taken closest to [offsetMs] after the start, or null if nothing was recorded. */
+    fun at(offsetMs: Long): ByteArray? = frames.log.nearest(frames.startedAt + offsetMs * 1_000_000L)?.jpeg
+}

@@ -36,7 +36,7 @@
 | Audio I/O | `javax.sound.sampled` | Mic capture, cue beeps, Stackmat line-in |
 | BLE (smart cubes) | **C# helper process** (.NET, Windows Bluetooth API) over stdin/stdout | Decided after the spike; SimpleBLE as fallback |
 | Charts and 3D | Hand-drawn on **Compose Canvas** | No chart or 3D library, on purpose |
-| Camera / vision (stretch, Phase 9) | **OpenCV + FFmpeg via JavaCV** (Bytedeco) | Capture, image processing, clip recording. Depend on per-OS native artifacts only (~100 MB, not the ~1 GB all-platform bundle) |
+| Camera / vision (stretch, Phase 9) | **OpenCV + FFmpeg via JavaCV** (Bytedeco) | Capture, image processing, clip recording. Depend on per-OS native artifacts only (~100 MB, not the ~1 GB all-platform bundle). Since 2026-12-10 the OpenCV preset (`org.bytedeco:opencv` 4.14.0-1.5.14, Windows natives) is in for split photos; the full `javacv` and FFmpeg come with Phase 9 |
 | Vision model (stretch, tier 3 only) | Train in **Python/PyTorch**, run with **ONNX Runtime (Java)** | Python is never shipped in the app |
 | Tests | kotlin.test + JUnit 5 | |
 | CI/CD | GitHub Actions | Build and test on push; `.msi` built on `v*` tag |
@@ -203,6 +203,7 @@ Every source writes the same `split` rows, so per-phase stats work no matter how
 2. **Click/whistle trigger (done 2026-12-10):** onset detection only, no ML (`core/audio`). Each session picks what marks a phase end (`session.split_input`): the stop key, or a sound: a clap, click or whistle all count (one option, decided 2026-12-10; both detectors run and their onsets are merged, strengths compared as multiples of each floor). In an audio session the stop key only stops; the microphone (`desktop/audio/MicRecorder`, 16 kHz mono, opened on the first hold and closed when another session is picked) keeps a ring of the last 5 minutes, and right after the stop the solve's audio is analysed: clicks are 5 ms RMS jumps above a calibrated floor and 6× the background; whistles are ≥ 70 ms of tonal frames (500–4000 Hz, one peak holding 60% of the band) refined to ~4 ms with Goertzel. Onsets in the first 150 ms or last 300 ms are ignored, the strongest N-1 are kept (never two within 150 ms), and they are saved as `AUDIO` splits, editable in the correction UI. Fewer sounds than phases leave fewer splits and a note. The detectors are streaming (`feed` chunks, `finish`), so live splits can reuse them later. Clock: each 20 ms chunk is stamped on return; the smallest `stamp − samples/rate` over the last 10 s places sample 0, minus the calibrated latency.
 3. **Spoken keywords:** see the pipeline below.
 4. **Correction UI** after the solve (timer screen and solve dialog): drag markers on a timeline, nudge with ←/→, or type the times; can add splits to a solve without them. Edited splits get `edited = true`.
+5. **Verify splits with photos (decided 2026-12-10):** in a session with phases, a "Verify splits with photos" switch on the timer page. Off at every launch and whenever another session is picked; turning it on opens the camera (`desktop/vision/CameraRecorder`, OpenCV, 640×480) and an align dialog with a live picture, a box to keep the cube in, and a camera choice (1–3, remembered in settings). While a solve runs, frames are kept as JPEGs at 20 fps (at most 3 min, in memory). After the stop a **Check splits** button opens the frame nearest each split and the stop (large, with thumbnails to step through); if the camera sent nothing during the solve, a note says so. And the split editor shows the frame at the selected marker as it is dragged. Only the last solve keeps its photos, never saved to disk. Works with key and audio splits alike, since frames are picked after the stop. Camera delay is not calibrated yet (frames are stamped when read).
 
 **Audio pipeline**
 ```
@@ -407,6 +408,7 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 - [ ] Vosk + VAD keyword splits with look-back timestamps.
 - [x] Post-solve correction UI: timeline editor with draggable markers and typed times (done 2026-12-09).
 - [x] Audio calibration: microphone, turning noise, latency (done 2026-12-10). Keyword recording comes with Vosk.
+- [x] Verify splits with photos: per-session switch, align dialog, photo per split and at the stop, photo in the split editor (done 2026-12-10).
 
 ### Phase 6: v0.1 release
 - [x] `packageMsi` via the Compose Gradle plugin; app icon drawn in code (`ui/AppIcon.kt`), rendered to `desktop/icons/` by `IconTest` (done 2026-12-09).

@@ -54,8 +54,12 @@ class TrainingScrambler(private val random: Random = Random.Default) {
     private val search = Search()
     private val javaRandom = random.asJavaRandom()
 
-    /** One of [case]'s states with random AUFs (and random permutation for OLL, random LL for F2L). */
-    fun forCase(case: AlgCase, crossColor: Face = Face.U, alg: String = case.alg): TrainingScramble {
+    /**
+     * One of [case]'s states with random AUFs (and random permutation for OLL, random LL for F2L),
+     * with an F2L pair in [slot]. The solve is tagged with the case and slot ([CaseTag]).
+     */
+    fun forCase(case: AlgCase, crossColor: Face = Face.U, alg: String = case.alg, slot: F2lSlot = F2lSlot.FR): TrainingScramble {
+        val s = if (case.set == CaseSet.F2L) slot else F2lSlot.FR
         val turns = parseTurns(alg)
         // As in AlgCase.state: undo the alg from the grip it ends in, since it may rotate the cube.
         val end = Cube3.SOLVED.applyTurns(turns)
@@ -65,8 +69,8 @@ class TrainingScrambler(private val random: Random = Random.Default) {
             CaseSet.OLL -> randomPermutedLastLayer()
             CaseSet.F2L -> randomLastLayer()
         }
-        val state = start.applyTurns(undo).normalized().apply(auf())
-        return TrainingScramble(scrambleFor(state, crossColor), case.key)
+        val state = start.applyTurns(undo).normalized().apply(auf()).reoriented(s.viewTurns)
+        return TrainingScramble(scrambleFor(state, crossColor), CaseTag.of(case.key, s))
     }
 
     /** F2L solved, the last layer random (OLL and PLL practice, or whole last layer). */

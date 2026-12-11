@@ -77,10 +77,15 @@ import io.github.pdesous4.cubetrace.core.train.CaseSet
 import io.github.pdesous4.cubetrace.core.train.CaseShape
 import io.github.pdesous4.cubetrace.core.train.CaseStats
 import io.github.pdesous4.cubetrace.core.train.CaseStatus
+import io.github.pdesous4.cubetrace.core.train.CaseTag
 import io.github.pdesous4.cubetrace.core.train.Cases
+import io.github.pdesous4.cubetrace.core.train.F2lSlot
 import io.github.pdesous4.cubetrace.desktop.AppState
 import io.github.pdesous4.cubetrace.desktop.trainer.TrainerState
 import io.github.pdesous4.cubetrace.desktop.trainer.caseSet
+import io.github.pdesous4.cubetrace.desktop.trainer.chosenAlg
+import io.github.pdesous4.cubetrace.desktop.trainer.stateKey
+import io.github.pdesous4.cubetrace.desktop.trainer.statusIn
 
 private val LearningColor = Color(0xFFEDA100)
 private val LearnedColor = Color(0xFF30A46C)
@@ -139,15 +144,22 @@ private fun CaseBrowser(trainer: TrainerState, set: CaseSet, t: TrainerSettings)
     val stats by trainer.caseStats.collectAsState()
     var filter by remember(set) { mutableStateOf<CaseStatus?>(null) }
     var editing by remember { mutableStateOf<AlgCase?>(null) }
+    // F2L: the slot the cards show (diagram, algs, stats, status); status and alg are per slot.
+    var slot by remember(set) { mutableStateOf(F2lSlot.entries.firstOrNull { it in t.f2lSlots } ?: F2lSlot.FR) }
+    val f2l = set == CaseSet.F2L
     val all = Cases.of(set)
-    fun statusOf(c: AlgCase) = states[c.key]?.status ?: CaseStatus.NOT_LEARNED
+    fun statusOf(c: AlgCase, s: F2lSlot = slot) = statusIn(states, c, s)
     val shown = all.filter { filter == null || statusOf(it) == filter }
     val selected = all.filter { it.key in t.selected }
+    // The slots practice uses; "Train in progress" counts and drills each case in each of them.
+    val practiceSlots = if (f2l) F2lSlot.entries.filter { it in t.f2lSlots }.ifEmpty { listOf(F2lSlot.FR) } else listOf(F2lSlot.FR)
+    fun withStatus(statuses: Set<CaseStatus>) = all.filter { c -> practiceSlots.any { statusOf(c, it) in statuses } }
+    fun countWith(statuses: Set<CaseStatus>) = all.sumOf { c -> practiceSlots.count { statusOf(c, it) in statuses } }
 
     // Header: progress, filters, selection and the train buttons.
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(set.label, style = MaterialTheme.typography.titleLarge)
+            Text(if (f2l) "${set.label} · ${slot.label}" else set.label, style = MaterialTheme.typography.titleLarge)
             val counts = CaseStatus.entries.associateWith { s -> all.count { statusOf(it) == s } }
             CaseStatus.entries.reversed().forEach { s ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -158,37 +170,38 @@ private fun CaseBrowser(trainer: TrainerState, set: CaseSet, t: TrainerSettings)
             Spacer(Modifier.weight(1f))
             CrossColorPicker(t.crossColor) { c -> trainer.updateTrainer { it.copy(crossColor = c) } }
         }
+        if (set == CaseSet.F2L) SlotRow(trainer, t, slot) { slot = it }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(filter == null, { filter = null }, label = { Text("All ${all.size}") })
             CaseStatus.entries.forEach { s -> FilterChip(filter == s, { filter = if (filter == s) null else s }, label = { Text(s.label) }) }
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = { trainer.select(shown.map { it.key }, true) }) { Text("Select shown") }
             TextButton(onClick = { trainer.select(all.map { it.key }, false) }, enabled = selected.isNotEmpty()) { Text("Clear") }
-            if (selected.isNotEmpty()) BulkStatusButton(selected.size) { s -> trainer.setStatuses(selected.map { it.key }, s) }
+            if (selected.isNotEmpty()) {
+                BulkStatusButton(selected.size, if (f2l) slot else null) { s, allSlots ->
+                    val slots = if (allSlots) F2lSlot.entries else listOf(slot)
+                    trainer.setStatuses(selected.flatMap { c -> slots.map { stateKey(c, it) } }, s)
+                }
+            }
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Switch(t.weighted, { on -> trainer.updateTrainer { it.copy(weighted = on) } })
                 Text("Weak cases more often")
             }
-            val learning = all.filter { statusOf(it) == CaseStatus.LEARNING }
+            // For F2L these count each case once per practice slot, and skip the slots where it has another status.
+            val inProgress = setOf(CaseStatus.LEARNING)
+            val known = setOf(CaseStatus.LEARNING, CaseStatus.LEARNED)
+            val nProgress = countWith(inProgress)
             OutlinedButton(
-                onClick = {
-                    trainer.select(all.map { it.key }, false)
-                    trainer.select(learning.map { it.key }, true)
-                    trainer.start()
-                },
-                enabled = learning.isNotEmpty(),
-            ) { Text("Train in progress (${learning.size})") }
-            val known = all.filter { statusOf(it) != CaseStatus.NOT_LEARNED }
+                onClick = { trainer.train(set, withStatus(inProgress).map { it.key }, inProgress) },
+                enabled = nProgress > 0,
+            ) { Text("Train in progress ($nProgress)") }
+            val nKnown = countWith(known)
             OutlinedButton(
-                onClick = {
-                    trainer.select(all.map { it.key }, false)
-                    trainer.select(known.map { it.key }, true)
-                    trainer.start()
-                },
-                enabled = known.isNotEmpty(),
-            ) { Text("Train in progress + learned (${known.size})") }
-            Button(onClick = trainer::start) {
+                onClick = { trainer.train(set, withStatus(known).map { it.key }, known) },
+                enabled = nKnown > 0,
+            ) { Text("Train in progress + learned ($nKnown)") }
+            Button(onClick = { trainer.train(set, selected.map { it.key }) }) {
                 Text(if (selected.isEmpty()) "Train all ${all.size}" else "Train ${selected.size} selected")
             }
         }
@@ -214,13 +227,15 @@ private fun CaseBrowser(trainer: TrainerState, set: CaseSet, t: TrainerSettings)
             items(visible, key = { it.key }) { case ->
                 CaseCard(
                     case = case,
+                    slot = slot,
                     status = statusOf(case),
-                    alg = states[case.key]?.alg ?: case.alg,
+                    slotStatuses = if (f2l) F2lSlot.entries.associateWith { statusOf(case, it) } else null,
+                    alg = chosenAlg(states, case, slot),
                     selected = case.key in t.selected,
-                    stats = stats[case.key],
+                    stats = stats[if (f2l) CaseTag.slotKey(case.key, slot) else case.key],
                     crossColor = t.crossColor,
                     onToggle = { trainer.select(listOf(case.key), case.key !in t.selected) },
-                    onStatus = { trainer.setStatus(case.key, it) },
+                    onStatus = { trainer.setStatus(stateKey(case, slot), it) },
                     onEditAlg = { editing = case },
                 )
             }
@@ -228,14 +243,47 @@ private fun CaseBrowser(trainer: TrainerState, set: CaseSet, t: TrainerSettings)
     }
 
     editing?.let { case ->
-        AlgDialog(case, states[case.key]?.alg ?: case.alg, onSave = { trainer.setAlg(case, it) }, onDismiss = { editing = null })
+        AlgDialog(case, slot, chosenAlg(states, case, slot), onSave = { trainer.setAlg(case, it, slot) }, onDismiss = { editing = null })
+    }
+}
+
+/** F2L: the slot the cards show, and the slots practice puts the pair in. */
+@Composable
+private fun SlotRow(trainer: TrainerState, t: TrainerSettings, shown: F2lSlot, onShow: (F2lSlot) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Show slot", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SingleChoiceSegmentedButtonRow {
+            F2lSlot.entries.forEachIndexed { i, s ->
+                SegmentedButton(
+                    selected = shown == s,
+                    onClick = { onShow(s) },
+                    shape = SegmentedButtonDefaults.itemShape(i, F2lSlot.entries.size),
+                ) { Text(s.name) }
+            }
+        }
+        Text(shown.label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(88.dp))
+        Spacer(Modifier.width(16.dp))
+        Text("Train in", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        F2lSlot.entries.forEach { s ->
+            val on = s in t.f2lSlots
+            FilterChip(
+                on,
+                // At least one slot stays on.
+                { trainer.updateTrainer { it.copy(f2lSlots = if (on && it.f2lSlots.size > 1) it.f2lSlots - s else it.f2lSlots + s) } },
+                label = { Text(s.name) },
+            )
+        }
+        TextButton(onClick = { trainer.updateTrainer { it.copy(f2lSlots = F2lSlot.entries.toSet()) } }) { Text("All four") }
     }
 }
 
 @Composable
 private fun CaseCard(
     case: AlgCase,
+    slot: F2lSlot,
     status: CaseStatus,
+    /** F2L: the status in every slot, shown as a row of dots; null otherwise. */
+    slotStatuses: Map<F2lSlot, CaseStatus>?,
     alg: String,
     selected: Boolean,
     stats: CaseStats?,
@@ -255,15 +303,31 @@ private fun CaseCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(case.name, fontWeight = FontWeight.Medium)
                 case.nickname?.let { Text("  $it", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+                if (case.set == CaseSet.F2L) Text("  ${slot.name}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.weight(1f))
                 Checkbox(selected, { onToggle() }, Modifier.size(20.dp))
             }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CaseDiagram(case, crossColor, 108.dp) }
+            if (slotStatuses != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    slotStatuses.forEach { (s, st) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(statusColor(st)))
+                            Text(
+                                " ${s.name}", style = MaterialTheme.typography.labelSmall,
+                                color = if (s == slot) colors.onSurface else colors.onSurfaceVariant,
+                                fontWeight = if (s == slot) FontWeight.Bold else null,
+                            )
+                        }
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CaseDiagram(case, crossColor, 108.dp, slot = slot, alg = alg) }
             Text(
                 alg, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onEditAlg).height(42.dp),
             )
-            val others = case.algs.size - (if (alg in case.algs) 1 else 0)
+            val algs = case.algs(slot)
+            val others = algs.size - (if (alg in algs) 1 else 0)
             if (others > 0) {
                 Text(
                     "$others other alg${if (others == 1) "" else "s"} ›", style = MaterialTheme.typography.labelSmall,
@@ -281,19 +345,28 @@ private fun CaseCard(
     }
 }
 
-/** Sets the status of every ticked case at once. */
+/** Sets the status of every ticked case at once; for F2L in the shown [slot] or in all four (the second flag). */
 @Composable
-private fun BulkStatusButton(count: Int, onPick: (CaseStatus) -> Unit) {
+private fun BulkStatusButton(count: Int, slot: F2lSlot?, onPick: (CaseStatus, Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { open = true }) { Text("Set $count selected to  ▾") }
         DropdownMenu(open, { open = false }) {
-            CaseStatus.entries.forEach { s ->
-                DropdownMenuItem(
-                    text = { Text(s.label) },
-                    leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor(s))) },
-                    onClick = { onPick(s); open = false },
-                )
+            for (allSlots in if (slot == null) listOf(false) else listOf(false, true)) {
+                if (slot != null) {
+                    Text(
+                        if (allSlots) "In all four slots" else "In the ${slot.label.lowercase()} slot",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+                CaseStatus.entries.forEach { s ->
+                    DropdownMenuItem(
+                        text = { Text(s.label) },
+                        leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor(s))) },
+                        onClick = { onPick(s, allSlots); open = false },
+                    )
+                }
             }
         }
     }
@@ -327,19 +400,25 @@ private fun StatusPicker(status: CaseStatus, onPick: (CaseStatus) -> Unit) {
     }
 }
 
-/** Pick one of the case's common algs or type your own; your own is checked against the case. */
+/**
+ * Pick one of the case's common algs or type your own; your own is checked against the case.
+ * F2L cases do this per [slot].
+ */
 @Composable
-private fun AlgDialog(case: AlgCase, current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    val own = current !in case.algs
+private fun AlgDialog(case: AlgCase, slot: F2lSlot, current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    val algs = case.algs(slot)
+    val f2l = case.set == CaseSet.F2L
+    val own = current !in algs
     var choice by remember { mutableStateOf(if (own) null else current) }
     var custom by remember { mutableStateOf(if (own) current else "") }
-    val customOk = custom.isNotBlank() && remember(custom) { CaseShape.solves(case, custom) }
+    val customOk = custom.isNotBlank() && remember(custom) { CaseShape.solves(case, custom, slot) }
+    val what = if (f2l) "${case.name} in the ${slot.label.lowercase()} slot" else case.name
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("${case.name} alg") },
+        title = { Text(if (f2l) "${case.name} alg · ${slot.label}" else "${case.name} alg") },
         text = {
             Column(Modifier.widthIn(min = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                case.algs.forEach { a ->
+                algs.forEach { a ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { choice = a }) {
                         RadioButton(choice == a, { choice = a })
                         Text(a, fontFamily = FontFamily.Monospace)
@@ -355,7 +434,7 @@ private fun AlgDialog(case: AlgCase, current: String, onSave: (String) -> Unit, 
                     )
                 }
                 if (choice == null && custom.isNotBlank() && !customOk) {
-                    Text("That doesn't solve ${case.name} (from any U turn).", color = MaterialTheme.colorScheme.error)
+                    Text("That doesn't solve $what (from any U turn).", color = MaterialTheme.colorScheme.error)
                 }
                 Text(
                     "Wide moves (r, Rw), slices (M, E, S) and rotations (x, y, z) are fine.",
@@ -548,7 +627,9 @@ private fun practiceLabel(trainer: TrainerState, t: TrainerSettings): String {
     return when {
         set != null -> {
             val n = trainer.pool(set, t).size
-            "${set.label} · $n case${if (n == 1) "" else "s"}" + if (t.weighted && n > 1) " · weak cases more often" else ""
+            val slots = if (set == CaseSet.F2L) " · " + F2lSlot.entries.filter { it in t.f2lSlots }.joinToString(", ") { it.name } else ""
+            val only = if (t.statuses.isEmpty()) "" else " · " + CaseStatus.entries.filter { it in t.statuses }.joinToString(" + ") { it.label.lowercase() } + " only"
+            "${set.label} · $n case${if (n == 1) "" else "s"}$slots$only" + if (t.weighted && n > 1) " · weak cases more often" else ""
         }
         t.kind == TrainerKind.CROSS -> {
             val len = when {
@@ -575,23 +656,26 @@ private fun Recap(trainer: TrainerState, caseKey: String?, scramble: String, t: 
         CrossSolutions(scramble, t.crossColors, "Optimal cross")
         return
     }
-    val case = Cases.byKey(caseKey) ?: return
+    val (key, tagSlot) = CaseTag.parse(caseKey)
+    val case = Cases.byKey(key) ?: return
+    val slot = tagSlot ?: F2lSlot.FR
     val states by trainer.caseStates.collectAsState()
-    val status = states[case.key]?.status ?: CaseStatus.NOT_LEARNED
+    val status = statusIn(states, case, slot)
     Surface(shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            CaseDiagram(case, t.crossColor, 88.dp)
+            val mine = chosenAlg(states, case, slot)
+            CaseDiagram(case, t.crossColor, 88.dp, slot = slot, alg = mine)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("That was ${case.name}", fontWeight = FontWeight.Medium)
                     case.nickname?.let { Text("  $it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (tagSlot != null) Text("  ${slot.label} slot", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                val mine = states[case.key]?.alg ?: case.alg
                 Text(mine, fontFamily = FontFamily.Monospace)
-                case.algs.filter { it != mine }.take(3).forEach {
+                case.algs(slot).filter { it != mine }.take(3).forEach {
                     Text("or  $it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                StatusPicker(status) { trainer.setStatus(case.key, it) }
+                StatusPicker(status) { trainer.setStatus(stateKey(case, slot), it) }
             }
         }
     }
@@ -668,14 +752,22 @@ private fun CrossPeek(scramble: String?, t: TrainerSettings) {
     else TextButton(onClick = { shown = true }) { Text("Show this scramble's optimal cross") }
 }
 
-/** Per-case results of the practice pool, weakest (slowest recent mean) first; unseen cases last. */
+/** One row of the case table: a case, and for F2L the slot. [key] is the stats key. */
+private data class CaseRow(val key: String, val case: AlgCase, val slot: F2lSlot?)
+
+/**
+ * Per-case results of the practice pool, weakest (slowest recent mean) first; unseen cases last.
+ * F2L has a row per case and practised slot.
+ */
 @Composable
 private fun CaseTable(trainer: TrainerState, set: CaseSet, t: TrainerSettings, decimals: Int) {
     val stats by trainer.caseStats.collectAsState()
     val states by trainer.caseStates.collectAsState()
-    val pool = remember(t.selected, set) { trainer.pool(set, t).mapNotNull(Cases::byKey) }
+    val pool = remember(t.selected, t.f2lSlots, t.statuses, states, set) {
+        trainer.practiceKeys(set, t, states).mapNotNull { k -> CaseTag.parse(k).let { (key, slot) -> Cases.byKey(key)?.let { CaseRow(k, it, slot) } } }
+    }
     val rows = remember(pool, stats) {
-        pool.sortedWith(compareBy<AlgCase> { stats[it.key]?.recentMeanMs == null }.thenByDescending { stats[it.key]?.recentMeanMs ?: 0.0 })
+        pool.sortedWith(compareBy<CaseRow> { stats[it.key]?.recentMeanMs == null }.thenByDescending { stats[it.key]?.recentMeanMs ?: 0.0 })
     }
     Text("Cases, weakest first", style = MaterialTheme.typography.titleMedium)
     Row {
@@ -686,11 +778,11 @@ private fun CaseTable(trainer: TrainerState, set: CaseSet, t: TrainerSettings, d
     }
     HorizontalDivider()
     LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        items(rows, key = { it.key }) { case ->
-            val s = stats[case.key]
+        items(rows, key = { it.key }) { row ->
+            val s = stats[row.key]
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor(states[case.key]?.status ?: CaseStatus.NOT_LEARNED)))
-                Text("  ${case.name}", Modifier.weight(1f), maxLines = 1)
+                Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor(statusIn(states, row.case, row.slot ?: F2lSlot.FR))))
+                Text("  ${row.case.name}" + (row.slot?.let { " · ${it.name}" } ?: ""), Modifier.weight(1f), maxLines = 1)
                 Text("${s?.count ?: 0}", Modifier.width(32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(formatTime(s?.recentMeanMs, decimals), Modifier.width(64.dp), fontFamily = FontFamily.Monospace)
                 Text(formatTime(s?.bestMs, decimals), Modifier.width(56.dp), fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)

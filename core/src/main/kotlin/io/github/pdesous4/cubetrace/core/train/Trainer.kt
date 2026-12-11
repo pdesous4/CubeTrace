@@ -3,8 +3,55 @@ package io.github.pdesous4.cubetrace.core.train
 import io.github.pdesous4.cubetrace.core.model.Solve
 import kotlin.random.Random
 
-/** The user's state for one case. A case without one is [CaseStatus.NOT_LEARNED] with the default alg. */
-data class TrainerCaseState(val caseKey: String, val status: CaseStatus = CaseStatus.NOT_LEARNED, val alg: String? = null)
+/**
+ * The user's state for one case. A case without one is [CaseStatus.NOT_LEARNED] with the default alg.
+ * F2L cases have one per slot, keyed by [CaseTag.stateKey] ("f2l:12" for FR, "f2l:12@BL" otherwise).
+ */
+data class TrainerCaseState(val caseKey: String, val status: CaseStatus = CaseStatus.NOT_LEARNED, val alg: String? = null) {
+    companion object {
+        /**
+         * Before F2L statuses were per slot, the status on a case's plain key ("f2l:12") covered every
+         * slot. Copies it to the other slots' keys in [states] that don't have a status of their own.
+         */
+        fun spreadF2lStatuses(states: List<TrainerCaseState>): List<TrainerCaseState> {
+            val byKey = LinkedHashMap<String, TrainerCaseState>()
+            for (s in states) byKey[s.caseKey] = s
+            for (s in states) {
+                if (s.status == CaseStatus.NOT_LEARNED || '@' in s.caseKey || !s.caseKey.startsWith("${CaseSet.F2L.key}:")) continue
+                for (slot in F2lSlot.entries) {
+                    if (slot == F2lSlot.FR) continue
+                    val key = CaseTag.slotKey(s.caseKey, slot)
+                    val have = byKey[key]
+                    if (have == null) byKey[key] = TrainerCaseState(key, s.status)
+                    else if (have.status == CaseStatus.NOT_LEARNED) byKey[key] = have.copy(status = s.status)
+                }
+            }
+            return byKey.values.toList()
+        }
+    }
+}
+
+object PracticeKeys {
+    /**
+     * What practice picks from: [cases], and for F2L each case in each of [slots] ("f2l:12@BL"), so
+     * weighted picking finds the weak slots too. With [statuses], only the keys whose status (for F2L,
+     * in that slot) is one of them; all of them if none is, so practice never runs dry.
+     */
+    fun of(
+        cases: List<String>,
+        f2l: Boolean,
+        slots: Set<F2lSlot> = setOf(F2lSlot.FR),
+        statuses: Set<CaseStatus> = emptySet(),
+        states: Map<String, TrainerCaseState> = emptyMap(),
+    ): List<String> {
+        val keys = if (!f2l) cases else {
+            val chosen = F2lSlot.entries.filter { it in slots }.ifEmpty { listOf(F2lSlot.FR) }
+            cases.flatMap { key -> chosen.map { CaseTag.slotKey(key, it) } }
+        }
+        if (statuses.isEmpty()) return keys
+        return keys.filter { (states[CaseTag.stateKey(it)]?.status ?: CaseStatus.NOT_LEARNED) in statuses }.ifEmpty { keys }
+    }
+}
 
 /** Per-case results from the solves tagged with that case. Times are counted ms (+2 applied). */
 data class CaseStats(
@@ -25,9 +72,20 @@ data class CaseStats(
 object CaseStatsCalc {
     const val RECENT = 12
 
-    /** Stats per case key from [solves] (oldest first); solves without a case are ignored. */
-    fun of(solves: List<Solve>, decimals: Int = 2): Map<String, CaseStats> =
-        solves.filter { it.trainingCase != null }.groupBy { it.trainingCase!! }.mapValues { (key, list) ->
+    /**
+     * Stats per case key from [solves] (oldest first); solves without a case are ignored. F2L cases
+     * get one entry over all slots ("f2l:12") and one per slot they were practised in ("f2l:12@BL",
+     * see [CaseTag.slotKey]).
+     */
+    fun of(solves: List<Solve>, decimals: Int = 2): Map<String, CaseStats> {
+        val groups = LinkedHashMap<String, MutableList<Solve>>()
+        for (s in solves) {
+            val tag = s.trainingCase ?: continue
+            val (key, slot) = CaseTag.parse(tag)
+            groups.getOrPut(key) { mutableListOf() } += s
+            if (slot != null) groups.getOrPut(CaseTag.slotKey(key, slot)) { mutableListOf() } += s
+        }
+        return groups.mapValues { (key, list) ->
             val timed = list.filter { !it.isDnf }.map { it.countedMs(decimals) }
             val recent = timed.takeLast(RECENT)
             val previous = timed.dropLast(RECENT).takeLast(RECENT)
@@ -41,6 +99,7 @@ object CaseStatsCalc {
                 lastAt = list.mapNotNull { it.solvedAt }.maxOrNull(),
             )
         }
+    }
 }
 
 /**

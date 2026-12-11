@@ -36,7 +36,17 @@ import androidx.compose.ui.unit.dp
 import io.github.pdesous4.cubetrace.core.model.CompRoundWithSolves
 import io.github.pdesous4.cubetrace.core.model.Solve
 import io.github.pdesous4.cubetrace.core.model.SolveMode
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
+import io.github.pdesous4.cubetrace.core.stats.DEFAULT_PERCENTILES
 import io.github.pdesous4.cubetrace.core.stats.Summary
+import io.github.pdesous4.cubetrace.core.stats.percentiles
+import io.github.pdesous4.cubetrace.core.stats.seriesPercentiles
+import io.github.pdesous4.cubetrace.core.stats.subXRate
+import io.github.pdesous4.cubetrace.core.stats.subXThresholds
 import io.github.pdesous4.cubetrace.core.stats.meanOf
 import io.github.pdesous4.cubetrace.core.stats.pbProgression
 import io.github.pdesous4.cubetrace.core.time.formatSolve
@@ -67,6 +77,8 @@ fun StatsScreen(state: AppState) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(40.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             Card("Averages", 420) { AveragesTable(s.summary, s.solves, decimals) }
             Card("Single PB history", 300) { PbHistory(s.summary, s.solves, decimals) }
+            Card("Percentiles", 420) { PercentileTable(s.summary, settings.subXTargetMs, decimals) }
+            Card("Sub-X", 360) { SubXTable(s.summary.values, settings.subXTargetMs) }
             if (compRounds != null) {
                 Card("Comp rounds", 320) { CompRounds(compRounds, decimals) }
             }
@@ -231,6 +243,125 @@ private fun PbHistory(summary: Summary, solves: List<Solve>, decimals: Int) {
             HeaderCell(formatDate(solves.getOrNull(pb.index)?.solvedAt), 110)
         }
     }
+}
+
+/**
+ * p10–p90 of singles and of the rolling ao5/ao12, then a strip placing the single percentiles on a
+ * time axis with the user's sub-X target (if any) marked on it.
+ */
+@Composable
+private fun PercentileTable(summary: Summary, targetMs: Long?, decimals: Int) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row {
+        Cell("", 64)
+        DEFAULT_PERCENTILES.forEach { HeaderCell("p$it", 70) }
+    }
+    val singles = percentiles(summary.values)
+    val rows = listOf("single" to singles) + listOf("ao5", "ao12").mapNotNull { label ->
+        summary.average(label)?.takeIf { summary.count >= it.size }?.let { label to seriesPercentiles(it.series) }
+    }
+    rows.forEach { (label, ps) ->
+        Row {
+            Cell(label, 64)
+            ps.forEach { ValueCell(formatTime(it, decimals), 70) }
+        }
+    }
+    PercentileStrip(singles, targetMs?.toDouble(), subXRate(summary.values, targetMs?.toDouble() ?: 0.0))
+    Text(
+        "p70 = 12.40 means 70% of solves were 12.40 or faster. DNFs count as the slowest.",
+        style = MaterialTheme.typography.bodySmall, color = muted,
+    )
+}
+
+/** Single percentiles as labeled dots on a time axis; the sub-X target is an orange line. */
+@Composable
+private fun PercentileStrip(ps: List<Double>, target: Double?, targetRate: Double) {
+    val colors = LocalChartColors.current
+    val scheme = MaterialTheme.colorScheme
+    val measurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(color = scheme.onSurfaceVariant, fontSize = 11.sp)
+    val finite = ps.filter { it.isFinite() }
+    if (finite.size < 2) return
+    val lo = minOf(finite.first(), target ?: finite.first())
+    val hi = maxOf(finite.last(), target ?: finite.last())
+    if (hi - lo < 1) return
+    val description = DEFAULT_PERCENTILES.zip(ps).joinToString { (p, v) -> "p$p ${formatAxisTime(v)}" } +
+        (target?.let { ", target sub-${formatAxisTime(it)} at ${"%.0f".format(targetRate * 100)}%" } ?: "")
+    Canvas(Modifier.fillMaxWidth().height(if (target != null) 60.dp else 32.dp).semantics { contentDescription = description }) {
+        val pad = 18.dp.toPx()
+        val axisY = 20.dp.toPx()
+        fun xOf(v: Double) = (pad + (v - lo) / (hi - lo) * (size.width - 2 * pad)).toFloat()
+        drawLine(colors.grid, Offset(pad, axisY), Offset(size.width - pad, axisY), 2.dp.toPx(), StrokeCap.Round)
+        // The target line goes under the dots so it never hides one.
+        if (target != null) {
+            val x = xOf(target)
+            drawLine(colors.series2, Offset(x, axisY - 6.dp.toPx()), Offset(x, axisY + 22.dp.toPx()), 2.dp.toPx())
+        }
+        // Names above the dots (the values are in the table); a name that would touch the previous one is skipped.
+        var lastLabelEnd = Float.NEGATIVE_INFINITY
+        DEFAULT_PERCENTILES.zip(ps).forEach { (p, v) ->
+            if (!v.isFinite()) return@forEach
+            val x = xOf(v)
+            drawCircle(scheme.background, radius = 6.dp.toPx(), center = Offset(x, axisY))
+            drawCircle(colors.series1, radius = 4.dp.toPx(), center = Offset(x, axisY))
+            val name = measurer.measure("p$p", labelStyle)
+            val nx = x - name.size.width / 2
+            if (nx > lastLabelEnd + 4.dp.toPx()) {
+                drawText(name, topLeft = Offset(nx, axisY - 8.dp.toPx() - name.size.height))
+                lastLabelEnd = nx + name.size.width
+            }
+        }
+        if (target != null) {
+            val x = xOf(target)
+            val t = measurer.measure("target sub-${formatAxisTime(target)} · ${"%.0f".format(targetRate * 100)}%", labelStyle)
+            val tx = (x - t.size.width / 2).coerceIn(0f, size.width - t.size.width)
+            drawText(t, topLeft = Offset(tx, axisY + 24.dp.toPx()))
+        }
+    }
+}
+
+/**
+ * Share of solves under round thresholds (auto, around the median) and the user's own target,
+ * over all solves and the last 100.
+ */
+@Composable
+private fun SubXTable(values: List<Double>, targetMs: Long?) {
+    val colors = LocalChartColors.current
+    val recent = values.takeLast(100)
+    val target = targetMs?.toDouble()
+    val thresholds = (subXThresholds(values) + listOfNotNull(target)).distinct().sorted()
+    if (thresholds.isEmpty()) {
+        Text("No finished solves yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    Row {
+        Cell("", 90)
+        HeaderCell("all", 70)
+        Cell("", 110)
+        if (values.size > 100) HeaderCell("last 100", 80)
+    }
+    thresholds.forEach { x ->
+        val all = subXRate(values, x)
+        val isTarget = x == target
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "sub-${formatAxisTime(x)}", Modifier.width(90.dp),
+                fontWeight = if (isTarget) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            ValueCell("%.1f%%".format(all * 100), 70)
+            Canvas(Modifier.width(110.dp).height(8.dp).padding(start = 12.dp)
+                .semantics { contentDescription = "${"%.0f".format(all * 100)}% under ${formatAxisTime(x)}" }) {
+                drawRoundRect(colors.grid, cornerRadius = CornerRadius(4.dp.toPx()))
+                val w = (size.width * all).toFloat()
+                if (w > 0) drawRoundRect(if (isTarget) colors.series2 else colors.series1, size = Size(w, size.height), cornerRadius = CornerRadius(4.dp.toPx()))
+            }
+            if (values.size > 100) ValueCell("%.1f%%".format(subXRate(recent, x) * 100), 80)
+        }
+    }
+    Text(
+        if (target == null) "Set your own target in Settings → Stats." else "Bold, in orange: your target (Settings → Stats).",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

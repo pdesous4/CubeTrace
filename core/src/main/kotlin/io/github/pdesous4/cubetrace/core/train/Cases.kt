@@ -8,7 +8,7 @@ import io.github.pdesous4.cubetrace.core.cube.parseTurns
 enum class CaseSet(val key: String, val label: String, val category: String) {
     OLL("oll", "OLL", "oll"),
     PLL("pll", "PLL", "pll"),
-    /** Single F2L pairs (front-right slot). Timed into Last slot, not F2L (plan §5.15). */
+    /** Single F2L pairs, in any of the four slots ([F2lSlot]). Timed into Last slot, not F2L (plan §5.15). */
     F2L("f2l", "F2L pairs", "ls"),
 }
 
@@ -38,6 +38,23 @@ data class AlgCase(
     }
 
     val alg: String get() = algs.first()
+
+    /**
+     * [alg] as this case shows it: for OLL and PLL a leading y turn is dropped, since the case is
+     * then shown from the angle the rest of the alg starts at ([state] of the result). F2L keeps
+     * it, as there it moves the pair to another slot.
+     */
+    fun shown(alg: String): String = if (set == CaseSet.F2L) alg.trim() else withoutLeadingY(alg)
+
+    /**
+     * The algs for [slot] (F2L only; every other set and FR use [algs]): each FR alg after the y
+     * turn that brings [slot] to the front, merged with any y the alg starts with.
+     */
+    fun algs(slot: F2lSlot): List<String> =
+        if (slot == F2lSlot.FR || set != CaseSet.F2L) algs else algs.map { withLeadingY(it, slot.toFront) }.distinct()
+
+    /** The case with its pair in [slot]: the FR state seen after the slot's view rotation. */
+    fun state(slot: F2lSlot): Cube3 = if (slot == F2lSlot.FR) state() else state().reoriented(slot.viewTurns)
 
     /**
      * The case in the solve grip, made by undoing [alg] (or [using]) from solved. An alg with
@@ -209,4 +226,20 @@ object Cases {
 
     /** Groups of [set] in display order, each with its cases. */
     fun groups(set: CaseSet): List<Pair<String, List<AlgCase>>> = of(set).groupBy { it.group }.toList()
+}
+
+/** [alg] without the y, y' or y2 turns it starts with: "y' R U R'" is "R U R'" seen from another side. */
+fun withoutLeadingY(alg: String): String =
+    alg.trim().split(Regex("\\s+")).dropWhile { Regex("y2?'?").matches(it) }.joinToString(" ")
+
+/** Quarter turns (clockwise) of each y turn. */
+private val Y_QUARTERS = mapOf("y" to 1, "y2" to 2, "y2'" to 2, "y'" to 3)
+
+/** [alg] with [quarters] clockwise y turns added before it, merged with the y turns it starts with. */
+internal fun withLeadingY(alg: String, quarters: Int): String {
+    val moves = alg.trim().split(Regex("\\s+"))
+    val ys = moves.takeWhile { it in Y_QUARTERS }
+    val total = (quarters + ys.sumOf { Y_QUARTERS.getValue(it) }).mod(4)
+    val y = listOf("", "y", "y2", "y'")[total]
+    return (listOf(y).filter { it.isNotEmpty() } + moves.drop(ys.size)).joinToString(" ")
 }

@@ -68,6 +68,37 @@ class TrainerTest {
         assertEquals(emptyList(), trainerCasesInExport("""{"format": "cubetrace", "version": 1, "exportedAt": 0, "sessions": []}"""))
         assertEquals(emptyList(), trainerCasesInExport("not json"))
     }
+
+    @Test fun `a version 1 export's F2L status covers every slot`() {
+        val v1 = """{"format": "cubetrace", "version": 1, "exportedAt": 0, "sessions": [], "trainerCases": [
+            {"caseKey": "f2l:12", "status": "LEARNED"}, {"caseKey": "f2l:12@BL", "alg": "x"}, {"caseKey": "oll:27", "status": "LEARNING"}]}"""
+        val states = trainerCasesInExport(v1).associateBy { it.caseKey }
+        assertEquals(setOf("f2l:12", "f2l:12@FL", "f2l:12@BR", "f2l:12@BL", "oll:27"), states.keys)
+        assertEquals(TrainerCaseState("f2l:12@BL", CaseStatus.LEARNED, "x"), states["f2l:12@BL"])
+        assertEquals(CaseStatus.LEARNED, states["f2l:12@FL"]?.status)
+        // Current exports are per slot already.
+        val now = exportJson(emptyList(), exportedAt = 0, trainerCases = listOf(TrainerCaseState("f2l:12", CaseStatus.LEARNED)))
+        assertEquals(listOf("f2l:12"), trainerCasesInExport(now).map { it.caseKey })
+    }
+
+    @Test fun `practice keys per slot, filtered by the slot's status`() {
+        val states = listOf(
+            TrainerCaseState("f2l:1", CaseStatus.LEARNED), // FR
+            TrainerCaseState("f2l:1@BL", CaseStatus.LEARNING),
+            TrainerCaseState("f2l:2@FR", CaseStatus.LEARNED), // not a state key: FR lives on "f2l:2"
+            TrainerCaseState("oll:27", CaseStatus.LEARNING),
+        ).associateBy { it.caseKey }
+        val slots = setOf(F2lSlot.FR, F2lSlot.BL)
+        assertEquals(listOf("f2l:1@FR", "f2l:1@BL", "f2l:2@FR", "f2l:2@BL"), PracticeKeys.of(listOf("f2l:1", "f2l:2"), true, slots))
+        assertEquals(listOf("f2l:1@BL"), PracticeKeys.of(listOf("f2l:1", "f2l:2"), true, slots, setOf(CaseStatus.LEARNING), states))
+        assertEquals(listOf("f2l:1@FR", "f2l:1@BL"), PracticeKeys.of(listOf("f2l:1", "f2l:2"), true, slots, setOf(CaseStatus.LEARNING, CaseStatus.LEARNED), states))
+        assertEquals(listOf("oll:27"), PracticeKeys.of(listOf("oll:27", "oll:21"), false, statuses = setOf(CaseStatus.LEARNING), states = states))
+        // Nothing left with the status: everything, rather than nothing to practise.
+        assertEquals(listOf("oll:21"), PracticeKeys.of(listOf("oll:21"), false, statuses = setOf(CaseStatus.LEARNING), states = states))
+        assertEquals("f2l:1", CaseTag.stateKey("f2l:1@FR"))
+        assertEquals("f2l:1@BL", CaseTag.stateKey("f2l:1@BL"))
+        assertEquals("oll:27", CaseTag.stateKey("oll:27"))
+    }
 }
 
 class CaseHelpersTest {
@@ -96,5 +127,26 @@ class CaseHelpersTest {
         // After R U R' the pair is on top.
         val top = CaseShape.pairStickers(Cases.byKey("f2l:4")!!.state())
         assertTrue(top.any { it.first == io.github.pdesous4.cubetrace.core.cube.Face.U })
+    }
+
+    @Test fun `case tags carry the F2L slot, FR stays the plain key`() {
+        assertEquals("f2l:12", CaseTag.of("f2l:12", F2lSlot.FR))
+        assertEquals("f2l:12@BL", CaseTag.of("f2l:12", F2lSlot.BL))
+        assertEquals("f2l:12" to F2lSlot.FR, CaseTag.parse("f2l:12"))
+        assertEquals("f2l:12" to F2lSlot.BR, CaseTag.parse("f2l:12@BR"))
+        assertEquals("f2l:12" to F2lSlot.FR, CaseTag.parse("f2l:12@XX")) // unknown slot: FR
+        assertEquals("oll:27" to null, CaseTag.parse("oll:27"))
+        assertEquals("cross:6" to null, CaseTag.parse("cross:6"))
+    }
+
+    @Test fun `F2L stats per case add up the slots, and each slot has its own`() {
+        val solves = listOf(Solve(timeMs = 1000, trainingCase = "f2l:12"), Solve(timeMs = 3000, trainingCase = "f2l:12@BL"), Solve(timeMs = 5000, trainingCase = "f2l:12@BL"), Solve(timeMs = 2000, trainingCase = "oll:27"))
+        val stats = CaseStatsCalc.of(solves)
+        assertEquals(setOf("f2l:12", "f2l:12@FR", "f2l:12@BL", "oll:27"), stats.keys)
+        assertEquals(3, stats.getValue("f2l:12").count)
+        assertEquals(3000.0, stats.getValue("f2l:12").recentMeanMs)
+        assertEquals(1000.0, stats.getValue("f2l:12@FR").recentMeanMs)
+        assertEquals(4000.0, stats.getValue("f2l:12@BL").recentMeanMs)
+        assertEquals(2, stats.getValue("f2l:12@BL").count)
     }
 }

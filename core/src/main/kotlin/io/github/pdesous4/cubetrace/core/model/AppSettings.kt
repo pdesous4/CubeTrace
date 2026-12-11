@@ -1,6 +1,8 @@
 package io.github.pdesous4.cubetrace.core.model
 
 import io.github.pdesous4.cubetrace.core.cube.Face
+import io.github.pdesous4.cubetrace.core.train.CaseStatus
+import io.github.pdesous4.cubetrace.core.train.F2lSlot
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +34,8 @@ data class AppSettings(
     val hideTimeComp: Boolean = false,
     /** Count retried solves in practice stats. */
     val includeRetries: Boolean = false,
+    /** The user's own sub-X target ("sub-12" = 12 000), shown on the Stats screen. Null = none. */
+    val subXTargetMs: Long? = null,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     /** Last-used session and mode, restored on start. */
     val currentSessionId: String? = null,
@@ -95,10 +99,14 @@ data class TrainerSettings(
     val crossMax: Int = 8,
     /** F2L trainer: single-pair cases (true) or random-state F2L (false). */
     val f2lCases: Boolean = false,
+    /** F2L trainer, single pairs: the slots the pair is put in (one at random per scramble). */
+    val f2lSlots: Set<F2lSlot> = setOf(F2lSlot.FR),
     /** Cases ticked in the case browsers, by key ("oll:27"). */
     val selected: Set<String> = emptySet(),
     /** Pick slow and unseen cases more often. */
     val weighted: Boolean = true,
+    /** Practise only cases (F2L: cases in a slot) with these statuses; empty = any. Set by "Train in progress". */
+    val statuses: Set<CaseStatus> = emptySet(),
 )
 
 /**

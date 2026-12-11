@@ -30,6 +30,7 @@ Open-source (GPL-3.0) local-first desktop app for Rubik's cube solvers: a timer,
 - Splits: a session's `phases` (empty = none) make the stop key record N-1 splits before stopping. `Split` i ends phase i, offset from the start; phase times come from the raw time (a +2 is in no phase). Per-phase stats (`core/stats/PhaseStats.kt`) match splits by position. csTimer stores multi-phase splits newest first after the total.
 - Audio splits: a session's `splitInput` (KEY or SOUND; a clap, click or whistle all count). In an audio session the stop key only stops, and `core/audio` finds the splits in the solve's recording right after the stop (detectors are streaming, so live use can reuse them). The mic code lives in `desktop/audio` behind `SplitMic`, so tests use a fake.
 - Split photos ("Verify splits"): `desktop/vision/CameraRecorder` (OpenCV via `org.bytedeco:opencv`, Windows natives) behind `SplitCamera`. Never persisted: off at launch and on session change; only the last solve's frames are kept, in memory.
+- F2L trainer slots (`core/train/F2lSlot.kt`): a case in FL/BR/BL is the FR case seen after `y`/`y'`/`y2`. Solve tags: `f2l:12` = FR (unchanged), `f2l:12@BL` otherwise; status and chosen alg are per slot, keyed like the tag (`CaseTag.stateKey`; `8.sqm` copied older per-case statuses to every slot). "Train in progress" drills only the case-slots with that status.
 
 ## Working with the user
 - Ask about big decisions (platform, stack, scope) before building. Don't jump straight to code.

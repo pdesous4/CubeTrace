@@ -180,24 +180,35 @@ private fun SolveBars(day: PracticeDay) {
     }
 }
 
+/** Calendar cell colors, empty first: a sequential blue scale. Pairs with [calendarLevel]. */
+@Composable
+internal fun calendarLevels(): List<androidx.compose.ui.graphics.Color> {
+    val c = LocalChartColors.current.series1
+    return listOf(MaterialTheme.colorScheme.surfaceVariant, c.copy(alpha = 0.35f), c.copy(alpha = 0.55f), c.copy(alpha = 0.78f), c)
+}
+
+/** Index into [calendarLevels] for a day with [count] solves. */
+internal fun calendarLevel(count: Int) = when {
+    count == 0 -> 0
+    count < 10 -> 1
+    count < 30 -> 2
+    count < 60 -> 3
+    else -> 4
+}
+
 @Composable
 private fun StreakCard(journal: Journal, today: LocalDate) {
-    val colors = LocalChartColors.current
-    val empty = MaterialTheme.colorScheme.surfaceVariant
-    val levels = listOf(empty, colors.series1.copy(alpha = 0.35f), colors.series1.copy(alpha = 0.55f), colors.series1.copy(alpha = 0.78f), colors.series1)
-    fun level(count: Int) = when {
-        count == 0 -> 0
-        count < 10 -> 1
-        count < 30 -> 2
-        count < 60 -> 3
-        else -> 4
-    }
+    val levels = calendarLevels()
     Card {
         Row(verticalAlignment = Alignment.Bottom) {
             Text("Streak", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text("${journal.streak}", style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Monospace)
             Text(if (journal.streak == 1) " day" else " days", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 3.dp))
         }
+        Text(
+            "Longest: ${journal.longestStreak} ${if (journal.longestStreak == 1) "day" else "days"}",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         // Columns are weeks (Monday first), the last column is this week.
         val firstMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks((CALENDAR_WEEKS - 1).toLong())
         val active = journal.countsByDay.count { !it.key.isBefore(firstMonday) }
@@ -211,7 +222,7 @@ private fun StreakCard(journal: Journal, today: LocalDate) {
                 val date = firstMonday.plusDays((w * 7 + d).toLong())
                 if (date.isAfter(today)) continue
                 drawRoundRect(
-                    color = levels[level(journal.countsByDay[date] ?: 0)],
+                    color = levels[calendarLevel(journal.countsByDay[date] ?: 0)],
                     topLeft = Offset(w * step, d * step),
                     size = Size(cell, cell),
                     cornerRadius = CornerRadius(4.dp.toPx()),

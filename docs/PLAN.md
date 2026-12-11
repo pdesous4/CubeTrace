@@ -94,7 +94,7 @@ native/ble-helper/   C# console app (Windows Bluetooth API) ⇄ JSON lines over 
 | `solve_moves` | `solve_id`, `encoding_version`, `data` BLOB (compact move + ms offset stream, optional gyro quaternions) |
 | `cube` | `id` UUID, `name`, `puzzle`, `notes`, `retired` bool, timestamps |
 | `setting` | `key`, `value` (JSON) |
-| `trainer_case` | `case_key` (`oll:27`, `pll:Ua`, `f2l:12`), `status`, `alg?`, timestamps (added in `4.sqm`, §5.15) |
+| `trainer_case` | `case_key` (`oll:27`, `pll:Ua`, `f2l:12`; `f2l:12@BL` rows hold only the chosen alg for another slot), `status`, `alg?`, timestamps (added in `4.sqm`, §5.15) |
 | `detect_label` | `id`, `session_id`, `kind` (detected / tie / unsure), `suggested?`, `confidence?`, `candidates`, `reason`, `chosen`, `detector_version`, timestamps (added in `6.sqm`, §5.14) |
 | `goal` | `id`, `metric` (e.g. ao100), `target_ms`, `deadline?`, `session_id?` / `event?` (not in v1: added later as the first migration) |
 
@@ -165,7 +165,7 @@ Idle ─press─▶ Holding ─(held ≥ armDelay)─▶ Armed(green) ─release
 - WCA trimming: drop ceil(5%) per side; more DNFs than the trim count makes the average a DNF. mo3 is DNF if any solve is DNF.
 - Rolling averages use a sorted sliding window (binary-search insert/remove).
 - Summary: count, DNFs, +2s, best/worst single, mean, sample std dev, total time.
-- Sub-X %: share of solves under a threshold (user-defined thresholds).
+- Sub-X %: share of solves under a threshold (round thresholds between p10 and p90, plus one user target from Settings).
 - Percentiles: p10/p25/p50/p75/p90 (any 1–99) for singles and for rolling ao5/ao12, DNFs counted as slowest. The inverse of sub-X: "my p70 is 12.4 s" ⇔ "70% of solves under 12.4 s". Pure functions in `core/stats`, filters apply.
 - Time patterns (`core/stats`, local time zone): mean and count by hour of day and by day of week; solves per calendar day; current and longest daily streak (a day counts with ≥ 1 non-deleted solve).
 - PB progression for single and each average.
@@ -314,14 +314,14 @@ A **Train** screen with four trainers. Every attempt is a normal solve (practice
 |---|---|---|---|
 | Cross | Optimal cross length: random (any), exactly N, or a range (min–max), N = 1–8; cross colour: one colour, a chosen set, or colour neutral | Cross | `cross:<N>` |
 | F2L, random state | Cross solved, the four pairs and LL random | F2L | none |
-| F2L, single pair | 41 cases: three slots solved, one pair in the chosen case (FR slot, random AUF and LL) | Last slot | `f2l:<1–41>` |
+| F2L, single pair | 41 cases: three slots solved, one pair in the chosen case (in one of the chosen slots FR/FL/BR/BL, random AUF and LL) | Last slot | `f2l:<1–41>`, plus `@FL`/`@BR`/`@BL` for other slots |
 | OLL | 57 cases | OLL | `oll:<1–57>` |
 | PLL | 21 cases | PLL | `pll:<Aa…Z>` |
 
 **Scrambles: random state, never "inverse alg".** min2phase (Kociemba two-phase, GPLv3, by cs0x7f) already ships inside TNoodle (`cs.min2phase`), so there's no new dependency. The target state is built on `Cube3`, written as a facelet string and solved by min2phase. The scramble is the inverse of that solution: a normal-looking ~20-move scramble that doesn't give the case away.
 - OLL case: inverse case alg plus a random PLL and random AUFs, which gives every permutation of that orientation.
 - PLL case: inverse case alg with random pre and post AUF.
-- F2L pair: inverse case alg in FR plus a random LL state.
+- F2L pair: inverse case alg in FR plus a random LL state, then seen from the chosen slot (`y`, `y'` or `y2` for FL, BR, BL: the same case in that slot).
 - F2L random state: `Tools.randomCrossSolved()`.
 - Cross length (random / exactly N / range): random state, rejection-sampled on the cross solver's length. Short crosses (≤ 3) are too rare to sample, so they're built directly: a random state with the cross solved, then a random N-move cross scramble that the solver confirms is optimal at exactly N.
 - Generated in the background like the timer's queue. The same generator also gives the regular timer matching scrambles in F2L / OLL / PLL / Last slot sessions, replacing calibration's alg-based LL scrambles.
@@ -329,6 +329,8 @@ A **Train** screen with four trainers. Every attempt is a normal solve (practice
 **Cross solver** (`core/cube/CrossSolver`): BFS distance table over the 190,080 D-cross edge states (built once, in milliseconds), then walks down the table for one optimal solution. Other colours are handled by reorienting the cube first. After each cross attempt it shows the optimal length and a solution for the best colour(s) (with the grip rotation, e.g. `z2`); "More solutions" lists, for every chosen colour, solutions up to two moves past optimal (a depth-limited search over the same table, no wasted turns, ranked by fewer B then D turns).
 
 **Case data** (`core/train/Cases.kt`): id, name, group (e.g. OLL "Dot", "T"; PLL "Edges only"; F2L "Basic inserts") and a default alg plus 2–5 alternatives per case (2026-12-10: every candidate was checked by solving the case, mislabelled ones dropped; short OLL lists got left-hand mirrors of algs for the mirror case; F2L got `y' R` forms and short trigger sequences). Rotations, wide and slice moves are allowed; an alg that ends in another grip is handled. Diagrams aren't images: they're drawn on Canvas from `Cube3` states derived from the alg (OLL top view with side stickers, PLL with arrows computed from the permutation, F2L a 3-face view of the slot). Tests check that every alg keeps the expected part solved (F2L for OLL/PLL, other slots for F2L), that the cases are pairwise distinct up to AUF and y-moves, and that the counts are 57/21/41.
+
+**F2L slots (added 2026-12-10, `core/train/F2lSlot.kt`):** every F2L case also comes in the FL, BR and BL slots, with algs made from the FR algs by the y turn that brings the slot to the front (`AlgCase.algs(slot)`; SpeedCubeDB's slot algs were removed on 2026-12-11 at the site owner's request, so don't copy algs from there). The browser has a "Show slot" switch (diagram from that slot's corner, its algs and per-slot mean) and "Train in" slot chips; practice picks a case and slot together, so weighted picking finds weak slots. Status and the chosen alg are per slot (status per slot added 2026-12-10, `8.sqm`: a status set before covers all four slots; export version 2). Cards show a dot per slot; the bulk status menu sets the shown slot or all four; "Train in progress" skips the slots where a case is learned. Solves are tagged `f2l:12` (FR, as before) or `f2l:12@BL`; stats have one entry per case over all slots and one per slot (`f2l:12@FR`), and the practice case table has a row per case and slot.
 
 **Case browser (OLL, PLL and F2L pairs; modelled on how J Perm's alg pages work, own design):** every case of the set on one page as a grid of cards, grouped (OLL by shape: Dot, Line, Square, …; PLL: edges only, adjacent corner swap, diagonal swap; F2L by pair position). Each card shows the diagram, number/name, the chosen alg, and a three-way status: **not learned / in progress / learned** (colour-coded, one click to cycle or pick). Per card the user can switch between a few common alternative algs (shipped in `Cases.kt`) or type their own. Header: progress per status (e.g. "23 learned · 8 learning · 26 not learned"), filter by status and group, select whole groups, and set the status of all selected cases at once.
 
@@ -427,7 +429,7 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 Roughly in priority order:
 - All WCA events.
 - Histogram, PB history, session and cube comparison.
-- Percentiles and time patterns (§5.6): time-of-day and day-of-week charts, calendar heatmap, streaks. Ideas borrowed from flowtimer.io (reviewed 2026-12-10).
+- [x] Percentiles, sub-X and time patterns (§5.6): percentile and sub-X cards on Stats (auto thresholds plus a target in Settings); a Patterns view on Charts with time-of-day and day-of-week charts, a year heatmap and current/longest streaks. Ideas borrowed from flowtimer.io (reviewed 2026-12-10, done 2026-12-10).
 - Gear tracking UI and goals.
 - ZBLL / COLL trainers (cross, F2L, OLL and PLL moved to Phase 4c).
 - Stackmat input.

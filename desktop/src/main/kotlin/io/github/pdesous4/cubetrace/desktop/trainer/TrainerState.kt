@@ -17,9 +17,12 @@ import io.github.pdesous4.cubetrace.core.train.CasePicker
 import io.github.pdesous4.cubetrace.core.train.CaseSet
 import io.github.pdesous4.cubetrace.core.train.CaseStats
 import io.github.pdesous4.cubetrace.core.train.CaseStatsCalc
+import io.github.pdesous4.cubetrace.core.train.CaseTag
 import io.github.pdesous4.cubetrace.core.train.CaseStatus
 import io.github.pdesous4.cubetrace.core.train.Cases
 import io.github.pdesous4.cubetrace.core.train.CrossOptions
+import io.github.pdesous4.cubetrace.core.train.F2lSlot
+import io.github.pdesous4.cubetrace.core.train.PracticeKeys
 import io.github.pdesous4.cubetrace.core.train.TrainerCaseState
 import io.github.pdesous4.cubetrace.core.train.TrainingScramble
 import io.github.pdesous4.cubetrace.core.train.TrainingScrambler
@@ -46,6 +49,17 @@ fun trainerCategory(kind: TrainerKind, f2lCases: Boolean): String = when (kind) 
     TrainerKind.OLL -> "oll"
     TrainerKind.PLL -> "pll"
 }
+
+/** Where the user's status and alg for [case] in [slot] are kept: the case key for FR, else the slot key ("f2l:12@BL"). */
+fun stateKey(case: AlgCase, slot: F2lSlot = F2lSlot.FR): String = CaseTag.of(case.key, slot)
+
+/** The user's status for [case] in [slot] (per slot for F2L) from [states]. */
+fun statusIn(states: Map<String, TrainerCaseState>, case: AlgCase, slot: F2lSlot = F2lSlot.FR): CaseStatus =
+    states[stateKey(case, slot)]?.status ?: CaseStatus.NOT_LEARNED
+
+/** The user's alg for [case] in [slot] from [states], else the slot's first alg; as the case shows it ([AlgCase.shown]). */
+fun chosenAlg(states: Map<String, TrainerCaseState>, case: AlgCase, slot: F2lSlot): String =
+    states[stateKey(case, slot)]?.alg?.let(case::shown) ?: case.algs(slot).firstOrNull() ?: case.alg
 
 /** The case set a trainer drills, or null for cross and random-state F2L. */
 fun TrainerSettings.caseSet(): CaseSet? = when (kind) {
@@ -102,15 +116,27 @@ class TrainerState(
             .flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
-    fun status(key: String): CaseStatus = caseStates.value[key]?.status ?: CaseStatus.NOT_LEARNED
-
-    /** The alg the user drills for [case]: their choice, else the default. */
-    fun alg(case: AlgCase): String = caseStates.value[case.key]?.alg ?: case.alg
+    /** The alg the user drills for [case] in [slot]: their choice, else the slot's first. */
+    fun alg(case: AlgCase, slot: F2lSlot = F2lSlot.FR): String = chosenAlg(caseStates.value, case, slot)
 
     /** The cases practice draws from: the ticked ones of [set], or all of them when none are. */
     fun pool(set: CaseSet, trainer: TrainerSettings = settings.value.trainer): List<String> {
         val all = Cases.of(set).map { it.key }
         return all.filter { it in trainer.selected }.ifEmpty { all }
+    }
+
+    /** What practice picks from (see [PracticeKeys]): [pool], per chosen slot for F2L, filtered by the trainer's statuses. */
+    fun practiceKeys(
+        set: CaseSet,
+        trainer: TrainerSettings = settings.value.trainer,
+        states: Map<String, TrainerCaseState> = caseStates.value,
+    ): List<String> = PracticeKeys.of(pool(set, trainer), set == CaseSet.F2L, trainer.f2lSlots, trainer.statuses, states)
+
+    /** Starts practising [cases] of [set], only where their status is in [statuses] (empty = any). */
+    fun train(set: CaseSet, cases: Collection<String>, statuses: Set<CaseStatus> = emptySet()) {
+        val all = Cases.of(set).map { it.key }.toSet()
+        updateTrainer { it.copy(selected = it.selected - all + cases, statuses = statuses) }
+        start()
     }
 
     fun setStatus(key: String, status: CaseStatus) {
@@ -122,8 +148,10 @@ class TrainerState(
         scope.launch { container.trainer.setStatuses(keys, status) }
     }
 
-    fun setAlg(case: AlgCase, alg: String?) {
-        scope.launch { container.trainer.setAlg(case.key, alg?.takeIf { it.trim() != case.alg }) }
+    /** Saves the user's alg for [case] in [slot]; the slot's default (or null) clears it. */
+    fun setAlg(case: AlgCase, alg: String?, slot: F2lSlot = F2lSlot.FR) {
+        val default = case.algs(slot).firstOrNull()
+        scope.launch { container.trainer.setAlg(stateKey(case, slot), alg?.let(case::shown)?.takeIf { it != default }) }
     }
 
     fun updateTrainer(transform: (TrainerSettings) -> TrainerSettings) {
@@ -178,8 +206,9 @@ class TrainerState(
     }
 
     private fun caseScramble(set: CaseSet, t: TrainerSettings): TrainingScramble {
-        val key = picker.pick(pool(set, t), caseStats.value, t.weighted, previousCase)
+        val key = picker.pick(practiceKeys(set, t), caseStats.value, t.weighted, previousCase)
         previousCase = key
-        return scrambler.forCase(Cases.byKey(key)!!, t.crossColor)
+        val (caseKey, slot) = CaseTag.parse(key)
+        return scrambler.forCase(Cases.byKey(caseKey)!!, t.crossColor, slot = slot ?: F2lSlot.FR)
     }
 }

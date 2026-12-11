@@ -33,6 +33,8 @@ data class Journal(
     val days: List<PracticeDay>,
     /** Consecutive days with solves, ending today (or yesterday, when today has none yet). */
     val streak: Int,
+    /** The most consecutive days with solves, ever. */
+    val longestStreak: Int,
     /** Solve count per day, for the calendar. */
     val countsByDay: Map<LocalDate, Int>,
 ) {
@@ -97,5 +99,14 @@ fun buildJournal(solves: List<Solve>, summary: Summary, zone: ZoneId, today: Loc
         streak++
         day = day.minusDays(1)
     }
-    return Journal(days, streak, counts)
+    // days is newest first, so a run goes on while each date is the day before the previous one.
+    var longest = 0
+    var run = 0
+    var prev: LocalDate? = null
+    for (d in days) {
+        run = if (prev != null && d.date == prev.minusDays(1)) run + 1 else 1
+        longest = maxOf(longest, run)
+        prev = d.date
+    }
+    return Journal(days, streak, longest, counts)
 }

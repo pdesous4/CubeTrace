@@ -69,6 +69,7 @@ class ScreenshotTest {
         shot("solves", Screen.SOLVES)
         shot("charts", Screen.CHARTS, hoverAt = Offset(1180f, 600f))
         shot("phases", Screen.CHARTS, hoverAt = Offset(1180f, 600f), clickAt = Offset(507f, 192f)) // the Phases toggle
+        shot("patterns", Screen.CHARTS, hoverAt = Offset(900f, 420f), clickAt = Offset(610f, 192f)) // the Patterns toggle
         shot("journal", Screen.JOURNAL)
         withContext(Dispatchers.Main) { scene.close() }
         scope.cancel()

@@ -20,9 +20,11 @@ import androidx.compose.ui.unit.dp
 import io.github.pdesous4.cubetrace.core.cube.CrossSolver
 import io.github.pdesous4.cubetrace.core.cube.Cube3
 import io.github.pdesous4.cubetrace.core.cube.Face
+import io.github.pdesous4.cubetrace.core.cube.inverseTurns
 import io.github.pdesous4.cubetrace.core.train.AlgCase
 import io.github.pdesous4.cubetrace.core.train.CaseSet
 import io.github.pdesous4.cubetrace.core.train.CaseShape
+import io.github.pdesous4.cubetrace.core.train.F2lSlot
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -52,11 +54,16 @@ private fun paletteFor(crossColor: Face): Map<Face, Color> =
 
 /**
  * A case as the solver sees it, cross colour on the bottom: OLL from the top (last layer colour
- * only), PLL from the top with arrows, F2L pairs in a 3D view of the U, F and R faces.
+ * only), PLL from the top with arrows, F2L pairs in a 3D view of the target slot's corner: U, F
+ * and R for the FR slot, and for another [slot] the same view from that corner (U, B and L for
+ * BL), so its two side faces show their real colours. OLL and PLL are shown from the angle [alg]
+ * (the user's) starts at, so it needs no y turn in front.
  */
 @Composable
-fun CaseDiagram(case: AlgCase, crossColor: Face, size: Dp, modifier: Modifier = Modifier) {
-    val cube = remember(case.key) { case.state() }
+fun CaseDiagram(case: AlgCase, crossColor: Face, size: Dp, modifier: Modifier = Modifier, slot: F2lSlot = F2lSlot.FR, alg: String? = null) {
+    val cube = remember(case.key, alg) {
+        alg?.takeIf { case.set != CaseSet.F2L }?.let { runCatching { case.state(case.shown(it)) }.getOrNull() } ?: case.state()
+    }
     val palette = remember(crossColor) { paletteFor(crossColor) }
     val dark = MaterialTheme.colorScheme.background.luminanceLow()
     val gray = if (dark) Color(0xFF4A4A4A) else Color(0xFFC4C4C4)
@@ -74,8 +81,11 @@ fun CaseDiagram(case: AlgCase, crossColor: Face, size: Dp, modifier: Modifier = 
             }
         }
         CaseSet.F2L -> {
-            val pair = remember(case.key) { CaseShape.pairStickers(cube) }
-            Canvas(modifier.size(size)) { drawPair(cube, pair, palette, gray, outline) }
+            // The slot's case turned so the slot is at front right, colours unchanged: the FR
+            // case's shape with the colours seen from that corner.
+            val view = remember(case.key, slot) { case.state(slot).applyTurns(slot.viewTurns.inverseTurns()) }
+            val pair = remember(case.key, slot) { CaseShape.pairStickers(view, slot) }
+            Canvas(modifier.size(size)) { drawPair(view, pair, palette, gray, outline) }
         }
     }
 }

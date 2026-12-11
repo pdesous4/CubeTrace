@@ -42,6 +42,19 @@ class TrainingScramblerTest {
         }
     }
 
+    @Test fun `F2L scrambles put the pair in the chosen slot and tag it`() {
+        for (slot in F2lSlot.entries) for (case in Cases.F2L.filterIndexed { i, _ -> i % 8 == 0 }) {
+            val s = scrambler.forCase(case, Face.U, slot = slot)
+            checkScramble(s)
+            assertEquals(CaseTag.of(case.key, slot), s.caseKey)
+            val state = TrainingScrambler.solveGripState(s.scramble)
+            assertTrue(CaseShape.otherSlotsSolved(state, slot), "${case.name} ${slot.name}: ${s.scramble}")
+            assertTrue(algWorks(state, case.algs(slot).first()) { it.f2lSolved(Face.D) }, "${case.name} ${slot.name}: ${s.scramble}")
+        }
+        // OLL and PLL have no slots.
+        assertEquals("oll:1", scrambler.forCase(Cases.OLL.first(), slot = F2lSlot.BL).caseKey)
+    }
+
     @Test fun `random-state F2L keeps only the cross`() {
         repeat(10) {
             val s = scrambler.f2lRandomState(Face.U)

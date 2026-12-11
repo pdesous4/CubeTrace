@@ -32,7 +32,7 @@ class MigrationTest {
         val sessions = SqlSessionRepository(Databases.open(file), io = Dispatchers.Unconfined)
         assertEquals(listOf("Main" to Categories.FULL), sessions.observeAll().first().map { it.name to it.category })
         sessions.create("F2L", "333", "f2l")
-        assertEquals(8L, CubeTraceDatabase.Schema.version)
+        assertEquals(9L, CubeTraceDatabase.Schema.version)
     }
 
     @Test fun `a v3 database gets session phases, existing sessions without splits`() = runBlocking {
@@ -183,11 +183,17 @@ class MigrationTest {
         val trainer = SqlTrainerRepository(db, io = Dispatchers.Unconfined).observeAll().first()
         assertEquals("LEARNED", trainer["f2l:16"]?.status?.name)
         assertEquals("U R U R'", trainer["f2l:15"]?.alg)
+        // 8.sqm: per-case statuses cover every slot; algs stay on the FR key.
+        for (slot in listOf("FL", "BR", "BL")) {
+            assertEquals("LEARNED", trainer["f2l:16@$slot"]?.status?.name)
+            assertEquals("LEARNING", trainer["f2l:15@$slot"]?.status?.name)
+            assertEquals(null, trainer["f2l:15@$slot"]?.alg)
+        }
     }
 
     @Test fun `a v6 database gets auto-detect labels`() = runBlocking {
         val file = Files.createTempDirectory("cubetrace-migration-v6").resolve("cubetrace.db")
-        // 6.sqm just adds a table; later migrations only need the session table.
+        // 6.sqm just adds a table; later migrations only need the session and trainer_case tables.
         JdbcSqliteDriver("jdbc:sqlite:$file").use { v6 ->
             v6.execute(null, """
                 CREATE TABLE session (
@@ -196,6 +202,7 @@ class MigrationTest {
                     category TEXT NOT NULL DEFAULT 'full', phases TEXT NOT NULL DEFAULT ''
                 )
             """.trimIndent(), 0)
+            v6.execute(null, TRAINER_CASE_V4, 0)
             v6.execute(null, "PRAGMA user_version = 6", 0)
         }
 
@@ -221,6 +228,7 @@ class MigrationTest {
                 )
             """.trimIndent(), 0)
             v7.execute(null, """INSERT INTO session (id, name, event, sort_order, created_at, updated_at, phases) VALUES ('s1', 'CFOP', '333', 0, 1, 1, '["Cross","F2L","OLL","PLL"]')""", 0)
+            v7.execute(null, TRAINER_CASE_V4, 0)
             v7.execute(null, "PRAGMA user_version = 7", 0)
         }
 
@@ -236,6 +244,14 @@ class MigrationTest {
     }
 
     private companion object {
+        /** The trainer_case table as 4.sqm made it. */
+        val TRAINER_CASE_V4 = """
+            CREATE TABLE trainer_case (
+                case_key TEXT NOT NULL PRIMARY KEY, status TEXT NOT NULL, alg TEXT,
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER
+            )
+        """.trimIndent()
+
         /** The solve table as it shipped before trainers (no training_case). */
         val SOLVE_V1 = """
             CREATE TABLE solve (

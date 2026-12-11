@@ -1,0 +1,9 @@
+-- v8 -> v9: F2L trainer statuses are per slot, keyed like the per-slot algs ("f2l:12" = FR, "f2l:12@BL").
+-- A status set before this covered every slot, so it is copied to the FL, BR and BL keys that have none.
+INSERT INTO trainer_case (case_key, status, alg, created_at, updated_at)
+SELECT trainer_case.case_key || '@' || slots.slot, trainer_case.status, NULL, trainer_case.created_at, trainer_case.updated_at
+FROM trainer_case, (SELECT 'FL' AS slot UNION ALL SELECT 'BR' UNION ALL SELECT 'BL') AS slots
+WHERE trainer_case.case_key LIKE 'f2l:%' AND instr(trainer_case.case_key, '@') = 0
+  AND trainer_case.status <> 'NOT_LEARNED' AND trainer_case.deleted_at IS NULL
+ON CONFLICT(case_key) DO UPDATE SET status = excluded.status, deleted_at = NULL
+WHERE trainer_case.status = 'NOT_LEARNED' OR trainer_case.deleted_at IS NOT NULL;

@@ -65,6 +65,14 @@ class JournalTest {
         assertEquals(3, journal(solves, d0.plusDays(2)).streak)
     }
 
+    @Test fun `longest streak is the longest run of days ever, not just the current one`() {
+        val solves = listOf(0, 1, 2, 4, 5, 9).map { Solve(10_000, solvedAt = at(it, 0)) }
+        val j = journal(solves, d0.plusDays(20))
+        assertEquals(0, j.streak)
+        assertEquals(3, j.longestStreak)
+        assertEquals(0, journal(emptyList(), d0).longestStreak)
+    }
+
     @Test fun `since keeps recent days`() {
         val solves = listOf(0, 3, 6).map { Solve(10_000, solvedAt = at(it, 0)) }
         val j = journal(solves, d0.plusDays(6))

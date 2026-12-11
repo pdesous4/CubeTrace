@@ -56,18 +56,25 @@ import io.github.pdesous4.cubetrace.core.stats.outlierCeiling
 import io.github.pdesous4.cubetrace.core.time.formatSolve
 import io.github.pdesous4.cubetrace.core.time.formatTime
 import io.github.pdesous4.cubetrace.desktop.AppState
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 private val RANGES = listOf(100 to "100", 500 to "500", 1000 to "1000", Int.MAX_VALUE to "All")
+
+/** What the Charts screen shows. Phases only appears for sessions with split solves. */
+private enum class ChartView(val label: String) { TIMES("Times"), PHASES("Phases"), PATTERNS("Patterns") }
 
 @Composable
 fun ChartsScreen(state: AppState) {
     val settings by state.settings.collectAsState()
     val stats by state.stats.collectAsState()
     val phaseStats by state.phaseStats.collectAsState()
+    val journal by state.journal.collectAsState()
+    val patterns by state.patterns.collectAsState()
     var range by remember { mutableStateOf(Int.MAX_VALUE) }
-    var showPhases by remember { mutableStateOf(false) }
+    var view by remember { mutableStateOf(ChartView.TIMES) }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         ScreenTitle("Progress", settings.currentMode, state.statsView.collectAsState().value?.subtitle)
@@ -78,15 +85,16 @@ fun ChartsScreen(state: AppState) {
             return@Column
         }
         val phases = phaseStats?.takeIf { it.count >= 3 }
-        val phasesShown = showPhases && phases != null
+        val views = ChartView.entries.filter { it != ChartView.PHASES || phases != null }
+        val shown = if (view in views) view else ChartView.TIMES
+        val phasesShown = shown == ChartView.PHASES
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            if (phases != null) {
-                SingleChoiceSegmentedButtonRow {
-                    listOf(false to "Times", true to "Phases").forEachIndexed { i, (v, label) ->
-                        SegmentedButton(selected = phasesShown == v, onClick = { showPhases = v }, shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {}) { Text(label) }
-                    }
+            SingleChoiceSegmentedButtonRow {
+                views.forEachIndexed { i, v ->
+                    SegmentedButton(selected = shown == v, onClick = { view = v }, shape = SegmentedButtonDefaults.itemShape(i, views.size), icon = {}) { Text(v.label) }
                 }
             }
+            if (shown == ChartView.PATTERNS) return@Row
             Text("Last", color = MaterialTheme.colorScheme.onSurfaceVariant)
             SingleChoiceSegmentedButtonRow {
                 RANGES.forEachIndexed { i, (n, label) ->
@@ -95,6 +103,12 @@ fun ChartsScreen(state: AppState) {
             }
             Spacer(Modifier.weight(1f))
             if (phasesShown) PhaseLegend(phases!!.phases, phaseWindow(phases)) else Legend()
+        }
+        if (shown == ChartView.PATTERNS) {
+            val j = journal
+            val p = patterns
+            if (j != null && p != null) PatternsView(j, p, settings.decimals, LocalDate.now(ZoneId.systemDefault()), Modifier.weight(1f).fillMaxWidth())
+            return@Column
         }
         if (phasesShown) {
             val p = phases!!

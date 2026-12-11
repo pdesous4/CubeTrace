@@ -39,6 +39,8 @@ import io.github.pdesous4.cubetrace.core.sample.sampleSession
 import io.github.pdesous4.cubetrace.core.stats.Journal
 import io.github.pdesous4.cubetrace.core.stats.SolveFilter
 import io.github.pdesous4.cubetrace.core.stats.buildJournal
+import io.github.pdesous4.cubetrace.core.stats.TimePatterns
+import io.github.pdesous4.cubetrace.core.stats.timePatterns
 import java.time.LocalDate
 import java.time.ZoneId
 import io.github.pdesous4.cubetrace.core.stats.SolveRow
@@ -283,6 +285,11 @@ class AppState(val container: AppContainer, private val scope: CoroutineScope) {
             val zone = ZoneId.systemDefault()
             buildJournal(st.solves, st.summary, zone, LocalDate.now(zone))
         }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** The stats scope's solves by hour of day and weekday, for the Patterns charts. */
+    val patterns: StateFlow<TimePatterns?> =
+        stats.map { st -> st?.let { timePatterns(it.solves, it.summary.values, ZoneId.systemDefault()) } }
+            .flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, null)
 
     /** The Train screen: case status, per-case stats and practice (plan §5.15). */
     val trainer = TrainerState(container, scope, timer, settings, sessions, currentSession)

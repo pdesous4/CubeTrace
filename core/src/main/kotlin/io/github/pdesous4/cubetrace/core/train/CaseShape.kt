@@ -54,10 +54,10 @@ object CaseShape {
         "$cp$cn|$ep$en"
     }
 
-    /** The stickers (face, facelet index) of the FR pair's corner and edge, wherever they are. */
-    fun pairStickers(cube: Cube3): Set<Pair<Face, Int>> =
-        listOf(setOf(Face.D, Face.F, Face.R), setOf(Face.F, Face.R)).flatMap { colors ->
-            val (pos, _) = cube.locate(colors, Face.F)
+    /** The stickers (face, facelet index) of [slot]'s pair (corner and edge), wherever they are. */
+    fun pairStickers(cube: Cube3, slot: F2lSlot = F2lSlot.FR): Set<Pair<Face, Int>> =
+        listOf(slot.cornerColors, slot.edgeColors).flatMap { colors ->
+            val (pos, _) = cube.locate(colors, colors.last())
             Vec3.AXIS.values.filter { pos * it == 1 }.map { Cube3.faceletIndex(pos, it) }
         }.toSet()
 
@@ -66,7 +66,7 @@ object CaseShape {
      * (OLL: last layer oriented; PLL: solved up to a final AUF; F2L: the pair solved) and keeps
      * the rest of F2L. False for text that doesn't parse.
      */
-    fun solves(case: AlgCase, alg: String): Boolean = solves(case.set, case.state(), alg)
+    fun solves(case: AlgCase, alg: String, slot: F2lSlot = F2lSlot.FR): Boolean = solves(case.set, case.state(slot), alg)
 
     /** [solves] for a case given as a cube state (solve grip) of [set]. */
     fun solves(set: CaseSet, start: Cube3, alg: String): Boolean {
@@ -99,13 +99,10 @@ object CaseShape {
     /** The corner's cross-colour sticker faces up (only meaningful with the corner on top). */
     fun cornerFacesUp(cube: Cube3): Boolean = cube.locate(setOf(Face.D, Face.F, Face.R), Face.D).second == UP
 
-    /** The cross and the FL, BL and BR slots are solved: only the FR pair is out. */
-    fun otherSlotsSolved(cube: Cube3): Boolean {
-        val keep = listOf(
-            setOf(Face.D, Face.F), setOf(Face.D, Face.R), setOf(Face.D, Face.B), setOf(Face.D, Face.L),
-            setOf(Face.F, Face.L), setOf(Face.B, Face.L), setOf(Face.B, Face.R),
-            setOf(Face.D, Face.F, Face.L), setOf(Face.D, Face.B, Face.L), setOf(Face.D, Face.B, Face.R),
-        )
+    /** The cross and the other three slots are solved: only [slot]'s pair is out. */
+    fun otherSlotsSolved(cube: Cube3, slot: F2lSlot = F2lSlot.FR): Boolean {
+        val cross = listOf(Face.F, Face.R, Face.B, Face.L).map { setOf(Face.D, it) }
+        val keep = cross + F2lSlot.entries.filter { it != slot }.flatMap { listOf(it.cornerColors, it.edgeColors) }
         return keep.all { colors ->
             val ref = colors.first()
             val (pos, normal) = cube.locate(colors, ref)

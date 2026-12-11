@@ -43,6 +43,7 @@ class CasesTest {
         assertEquals(AlgStyle.cost(parseTurns("R U R' U'")), AlgStyle.cost(parseTurns("D2 R L2")))
         assertTrue(AlgStyle.ORDER.compare("R U R' U'", "D2 R L2") < 0)
     }
+
     // ---- OLL -------------------------------------------------------------------------------
 
     @Test fun `OLL algs keep F2L and orient the last layer`() {
@@ -159,6 +160,71 @@ class CasesTest {
                 else -> false
             }
             assertTrue(expected, "${c.name} is not '${c.group}' ($spot)")
+        }
+    }
+
+    // ---- F2L in the other slots -------------------------------------------------------------
+
+    @Test fun `a case in another slot has only that slot's pair out, and is the FR case seen from there`() {
+        for (c in Cases.F2L) for (slot in F2lSlot.entries) {
+            val s = c.state(slot)
+            assertTrue(s.crossSolved(Face.D), "${c.name} ${slot.name}")
+            assertTrue(CaseShape.otherSlotsSolved(s, slot), "${c.name} ${slot.name}: another slot is out")
+            assertFalse(s.f2lSolved(Face.D), "${c.name} ${slot.name}")
+            // Turning the cube back (and renaming the colours) gives the FR case.
+            assertEquals(c.state(), s.reoriented(slot.viewTurns.inverseTurns()), "${c.name} ${slot.name}")
+        }
+    }
+
+    @Test fun `every slot alg solves its case in its slot, and every case has one`() {
+        for (c in Cases.F2L) {
+            assertEquals(c.algs, c.algs(F2lSlot.FR))
+            for (slot in F2lSlot.entries - F2lSlot.FR) {
+                val algs = c.algs(slot)
+                assertTrue(algs.isNotEmpty(), "${c.name} has no ${slot.name} alg")
+                assertEquals(algs.size, algs.toSet().size, "${c.name} ${slot.name} repeats an alg")
+                for (alg in algs) assertTrue(CaseShape.solves(c, alg, slot), "${c.name} ${slot.name}: $alg")
+            }
+        }
+        // Spot checks: the plain inserts.
+        assertEquals("y' R U R'", Cases.byKey("f2l:4")!!.algs(F2lSlot.FL).first())
+        assertEquals("y2 R U R'", Cases.byKey("f2l:4")!!.algs(F2lSlot.BL).first())
+        // A y the FR alg starts with merges with the slot's: FR "y' U R' U R U' R' U' R" in BR needs no turn.
+        assertEquals("y' U R' U R U' R' U' R", Cases.byKey("f2l:13")!!.alg)
+        assertEquals("U R' U R U' R' U' R", Cases.byKey("f2l:13")!!.algs(F2lSlot.BR).first())
+        // An FR alg doesn't solve the case in a back slot; OLL and PLL ignore slots.
+        assertFalse(CaseShape.solves(Cases.byKey("f2l:4")!!, "R U R'", F2lSlot.BL))
+        assertEquals(Cases.OLL.first().algs, Cases.OLL.first().algs(F2lSlot.BL))
+    }
+
+    @Test fun `turned back to the front, a slot's pair sits where the FR pair does, in that slot's colours`() {
+        // What the case diagram draws for another slot.
+        for (c in Cases.F2L) for (slot in F2lSlot.entries) {
+            val view = c.state(slot).applyTurns(slot.viewTurns.inverseTurns())
+            val pair = CaseShape.pairStickers(view, slot)
+            assertEquals(CaseShape.pairStickers(c.state()), pair, "${c.name} ${slot.name}")
+            assertTrue(pair.all { (face, i) -> view.sticker(face, i) in slot.cornerColors }, "${c.name} ${slot.name}")
+        }
+    }
+
+    // ---- leading y turns ---------------------------------------------------------------------
+
+    @Test fun `a leading y turn is dropped from last layer algs`() {
+        assertEquals("R U R'", withoutLeadingY("y' R U R'"))
+        assertEquals("R U R'", withoutLeadingY(" y2 y R U R'"))
+        assertEquals("R U y R'", withoutLeadingY("R U y R'")) // only at the start
+        val sune = Cases.byKey("oll:27")!!
+        assertEquals("R U R' U R U2 R'", sune.shown("y R U R' U R U2 R'"))
+        val f2l = Cases.byKey("f2l:1")!!
+        assertEquals("y' U' R' U R", f2l.shown("y' U' R' U R")) // F2L: y picks the slot
+        for (c in Cases.OLL + Cases.PLL) assertTrue(c.algs.none { it.startsWith("y") }, c.name)
+    }
+
+    @Test fun `a last layer alg solves the case it shows with no turn in front`() {
+        for (c in Cases.OLL + Cases.PLL) for (a in c.algs) {
+            val end = c.state(a).applyTurns(parseTurns(a)).normalized()
+            val done = if (c.set == CaseSet.OLL) end.faceOriented(Face.U) else listOf("", "U", "U2", "U'").any { end.applyTurns(parseTurns(it)).isSolved }
+            assertTrue(end.f2lSolved(Face.D) && done, "${c.name}: $a")
         }
     }
 }

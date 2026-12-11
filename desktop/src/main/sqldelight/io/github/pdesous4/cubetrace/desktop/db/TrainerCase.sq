@@ -1,5 +1,6 @@
 -- Trainer state per case (plan §5.15). Added in 4.sqm.
 -- case_key: "oll:27", "pll:Ua", "f2l:12". status: NOT_LEARNED / LEARNING / LEARNED.
+-- F2L cases have a row per slot: "f2l:12" is the front-right slot, "f2l:12@BL" etc. the others (8.sqm).
 -- alg: the user's chosen alg (one of the alternatives or their own); NULL = the default.
 -- A case without a row is NOT_LEARNED with the default alg.
 

@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.pdesous4.cubetrace.core.model.AppSettings
 import io.github.pdesous4.cubetrace.core.model.ThemeMode
+import io.github.pdesous4.cubetrace.core.time.parseClock
+import androidx.compose.material3.OutlinedTextField
 import io.github.pdesous4.cubetrace.desktop.audio.AudioCalibration
 import io.github.pdesous4.cubetrace.desktop.audio.MicRecorder
 import androidx.compose.foundation.layout.Box
@@ -89,6 +91,7 @@ fun SettingsScreen(
 
         Section("Stats") {
             Toggle("Include retries in practice stats", settings.includeRetries) { v -> update { it.copy(includeRetries = v) } }
+            SubXTargetField(settings.subXTargetMs) { v -> update { it.copy(subXTargetMs = v) } }
         }
 
         Section("Audio splits") { AudioSection(settings, update, calibration) }
@@ -194,6 +197,37 @@ private fun MicTest(cal: AudioCalibration) {
             else -> "The red line is the clap floor: claps must go past it, turning the cube shouldn't. Measure the turning noise to set it."
         }
         Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** The sub-X target: a time like "12" or "1:15", saved as soon as it parses. Empty clears it. */
+@Composable
+private fun SubXTargetField(targetMs: Long?, onChange: (Long?) -> Unit) {
+    // Not keyed on targetMs: saving "1:0" would otherwise rewrite the text to "1:00" mid-typing.
+    var text by remember { mutableStateOf(targetMs?.let { formatAxisTime(it.toDouble()) }.orEmpty()) }
+    val parsed = parseClock(text)?.takeIf { it > 0 }
+    val error = text.isNotBlank() && parsed == null
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Sub-X target")
+            Text(
+                if (error) "Type a time like 12 or 1:15." else "Shown on the Stats screen: your share of solves under it, and where it sits among your percentiles.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { v ->
+                text = v
+                val ms = parseClock(v)?.takeIf { it > 0 }
+                if (v.isBlank()) onChange(null) else if (ms != null && ms != targetMs) onChange(ms)
+            },
+            placeholder = { Text("none") },
+            isError = error,
+            singleLine = true,
+            modifier = Modifier.width(120.dp).padding(start = 16.dp),
+        )
     }
 }
 

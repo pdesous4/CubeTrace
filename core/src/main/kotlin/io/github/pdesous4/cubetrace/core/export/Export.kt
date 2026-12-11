@@ -28,13 +28,14 @@ import java.time.format.DateTimeFormatter
  * CubeTrace JSON: the lossless export, also used for automatic backups.
  * { "format": "cubetrace", "version": 1, "exportedAt": <epoch ms>, "sessions": [...] }
  * Adding optional fields is backward compatible; readers ignore unknown keys.
+ * Version 2: F2L trainer statuses are per slot; a version 1 file's F2L status covers every slot.
  */
 
 const val EXPORT_FORMAT = "cubetrace"
 
 /** The format tag written before the app was renamed from CubeStats; still accepted on import. */
 const val LEGACY_EXPORT_FORMAT = "cubestats"
-const val EXPORT_VERSION = 1
+const val EXPORT_VERSION = 2
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -129,8 +130,11 @@ fun parseCubeTrace(root: JsonElement): List<Session> {
 }
 
 /** The trainer state in a CubeTrace JSON export; empty for files written before trainers. */
-fun parseCubeTraceTrainerCases(root: JsonElement): List<TrainerCaseState> =
-    json.decodeFromJsonElement(ExportFile.serializer(), root).trainerCases.map { TrainerCaseState(it.caseKey, it.status, it.alg) }
+fun parseCubeTraceTrainerCases(root: JsonElement): List<TrainerCaseState> {
+    val file = json.decodeFromJsonElement(ExportFile.serializer(), root)
+    val states = file.trainerCases.map { TrainerCaseState(it.caseKey, it.status, it.alg) }
+    return if (file.version < 2) TrainerCaseState.spreadF2lStatuses(states) else states
+}
 
 /** The trainer state in [text] if it is a CubeTrace JSON export, else (or if unreadable) empty. */
 fun trainerCasesInExport(text: String): List<TrainerCaseState> = runCatching {

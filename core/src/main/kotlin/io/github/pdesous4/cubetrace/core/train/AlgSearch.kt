@@ -4,6 +4,7 @@ import io.github.pdesous4.cubetrace.core.cube.Cube3
 import io.github.pdesous4.cubetrace.core.cube.Face
 import io.github.pdesous4.cubetrace.core.cube.Turn
 import io.github.pdesous4.cubetrace.core.cube.Vec3
+import io.github.pdesous4.cubetrace.core.cube.parseTurns
 import io.github.pdesous4.cubetrace.core.cube.toNotation
 
 /**
@@ -284,6 +285,7 @@ object AlgStyle {
 
     fun cost(turns: List<Turn>): Double = turns.withIndex().sumOf { (i, t) ->
         when {
+            t.isRotation && i == turns.lastIndex -> 0.0 // only puts the cube back in its grip
             t.isRotation -> if (t.name == "y") 0.8 else 1.5
             i == 0 && t.name == "U" -> 0.3
             else -> WEIGHT[t.name] ?: 2.0
@@ -303,6 +305,12 @@ object AlgStyle {
             Turn(if (t.name[0].isLowerCase()) to.name.lowercase() else to.name, t.quarterTurns)
         }
     }
+
+    /** How many different layers [turns] turns, rotations aside: an R and U alg is "2-gen". */
+    fun gens(turns: List<Turn>): Int = turns.filterNot { it.isRotation }.map { it.name }.distinct().size
+
+    /** The order a case lists its algs in: easiest first ([cost]), then fewest [gens]. */
+    val ORDER: Comparator<String> = compareBy<String>({ cost(parseTurns(it)) }, { gens(parseTurns(it)) }, { it })
 
     /** The cheapest way to write [turns]: as is, or after one of [rotations]. */
     fun nicest(turns: List<Turn>, rotations: List<Turn>): String =

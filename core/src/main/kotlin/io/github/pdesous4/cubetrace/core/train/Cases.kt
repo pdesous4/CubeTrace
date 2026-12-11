@@ -56,7 +56,7 @@ data class AlgCase(
 /**
  * The 57 OLL, 21 PLL and 41 F2L cases, all with the standard numbering and names (F2L as on the
  * speedsolving wiki; groups are CubeTrace's, by where the pair's pieces are). The algs are
- * CubeTrace's own, found by [AlgSearch] (`CaseAlgs.kt`), easiest first; `CasesTest` checks every
+ * CubeTrace's own, found by [AlgSearch] (`CaseAlgs.kt`), in [AlgStyle.ORDER]; `CasesTest` checks every
  * one (it keeps the right pieces solved, all cases are distinct and the sets complete).
  */
 object Cases {
@@ -67,7 +67,7 @@ object Cases {
 
     private fun f2l(id: Int, group: String) = AlgCase(CaseSet.F2L, id.toString(), group, algsFor("f2l:$id"))
 
-    private fun algsFor(key: String): List<String> = CASE_ALGS[key] ?: error("No algs for $key: regenerate CaseAlgs.kt")
+    private fun algsFor(key: String): List<String> = CASE_ALGS[key]?.sortedWith(AlgStyle.ORDER) ?: error("No algs for $key: regenerate CaseAlgs.kt")
 
     val OLL: List<AlgCase> = listOf(
         oll(1, "Dot"),

@@ -34,6 +34,15 @@ class CasesTest {
         }
     }
 
+    @Test fun `algs are listed easiest first, then by fewest gens`() {
+        for (c in Cases.OLL + Cases.PLL + Cases.F2L) assertEquals(c.algs.sortedWith(AlgStyle.ORDER), c.algs, c.name)
+        assertEquals(2, AlgStyle.gens(parseTurns("R U R' U' R U2 R'")))
+        assertEquals(3, AlgStyle.gens(parseTurns("x R' U R' D2 R U' R' D2 R2 x'"))) // rotations aren't gens
+        // Easier first; at the same ease, fewer gens first.
+        assertTrue(AlgStyle.ORDER.compare("R U R2", "R U F") < 0)
+        assertEquals(AlgStyle.cost(parseTurns("R U R' U'")), AlgStyle.cost(parseTurns("D2 R L2")))
+        assertTrue(AlgStyle.ORDER.compare("R U R' U'", "D2 R L2") < 0)
+    }
     // ---- OLL -------------------------------------------------------------------------------
 
     @Test fun `OLL algs keep F2L and orient the last layer`() {

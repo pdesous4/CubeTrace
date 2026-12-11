@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
  *
  * Each case is searched with several move sets (fewer kinds of turns make algs easier to learn
  * and the search faster); every result is checked on a real cube, the nicest written forms are
- * kept, and the cheapest by [AlgStyle.cost] comes first.
+ * kept, in [AlgStyle.ORDER] (easiest first, then fewest gens).
  */
 class GenerateCaseAlgsTest {
     private val moveSets = mapOf(
@@ -33,7 +33,7 @@ class GenerateCaseAlgsTest {
         val picked = LinkedHashMap<String, List<String>>()
         for (set in listOf(CaseSet.OLL, CaseSet.PLL, CaseSet.F2L)) {
             val cases = Cases.of(set)
-            val pool = cases.associate { it.key to HashMap<String, Double>() }
+            val pool = cases.associate { it.key to HashSet<String>() }
             for (moveSet in moveSets.getValue(set)) {
                 val t0 = System.nanoTime()
                 val search = AlgSearch(set, moveSet)
@@ -43,17 +43,16 @@ class GenerateCaseAlgsTest {
                     for (turns in search.solve(start, extra = extra(set))) {
                         val nicest = AlgStyle.nicest(turns, rotations(set))
                         val alg = closed(set, nicest)
-                        if (CaseShape.solves(set, start, alg)) pool.getValue(case.key)[alg] = AlgStyle.cost(parseTurns(nicest))
+                        if (CaseShape.solves(set, start, alg)) pool.getValue(case.key) += alg
                     }
                 }
                 println("${set.key} [$moveSet] table depth ${search.tableDepth} (${built} ms), done in ${(System.nanoTime() - t0) / 1_000_000} ms")
             }
             for (case in cases) {
-                val best = pool.getValue(case.key).entries
-                    .sortedWith(compareBy({ it.value }, { it.key }))
-                    .distinctBy { withoutAuf(it.key) }
+                val best = pool.getValue(case.key)
+                    .sortedWith(AlgStyle.ORDER)
+                    .distinctBy(::withoutAuf)
                     .take(algsPerCase)
-                    .map { it.key }
                 assertTrue(best.size >= 2, "${case.name}: only ${best.size} algs")
                 picked[case.key] = best
                 println("${case.key.padEnd(8)} ${parseTurns(best[0]).size.toString().padStart(2)}  ${best[0]}")

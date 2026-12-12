@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import io.github.pdesous4.cubetrace.core.model.ThemeMode
+import io.github.pdesous4.cubetrace.core.train.CaseStatus
 import io.github.pdesous4.cubetrace.desktop.AppContainer
 import io.github.pdesous4.cubetrace.desktop.AppState
 import io.github.pdesous4.cubetrace.desktop.Screen
@@ -42,6 +43,10 @@ class ScreenshotTest {
             while (state.currentSession.value?.name != "Sample 3x3" || (state.stats.value?.summary?.count ?: 0) < 1500) delay(20)
             state.updateSettings { it.copy(theme = ThemeMode.DARK) }
             while (state.settings.value.theme != ThemeMode.DARK || state.timer.scramble == null) delay(20)
+            // Some trainer progress so the Train shot shows every status.
+            state.trainer.setStatuses(listOf(1, 2, 3, 17, 19).map { "oll:$it" }, CaseStatus.LEARNED)
+            state.trainer.setStatuses(listOf(4, 18).map { "oll:$it" }, CaseStatus.LEARNING)
+            while (state.trainer.caseStates.value.size < 7) delay(20)
         }
 
         val density = Density(1.25f)
@@ -65,6 +70,7 @@ class ScreenshotTest {
         }
 
         shot("timer", Screen.TIMER)
+        shot("train", Screen.TRAIN)
         shot("stats", Screen.STATS)
         shot("solves", Screen.SOLVES)
         shot("charts", Screen.CHARTS, hoverAt = Offset(1180f, 600f))

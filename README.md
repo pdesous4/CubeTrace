@@ -36,26 +36,35 @@ macOS and Linux builds are planned.
 **Split your solves into phases**
 - CFOP, Roux, ZZ, BLD or your own phases: tap the stop key at each phase change
 - See which phase is slowing you down, per-phase averages and a chart for each phase
+- Or split hands-free: clap, click or whistle at each phase change and the mic finds the splits
+- Check your splits against camera photos of the cube at each split (optional, never saved)
 - Fix or add splits afterwards on a timeline
 
 **Understand your progress**
 - Single, mo3, ao5, ao12, ao50, ao100 and ao1000 (current and best), using WCA trimming and DNF rules
-- Progress chart, phase chart, PB history and a practice journal with streaks
+- Progress chart, phase chart, PB history, percentiles and sub-X counts
+- Practice patterns: a calendar, streaks, and your mean by time of day and day of week, plus a daily journal
 - Training sessions (F2L, PLL, ...) are kept separate from full-solve stats
+
+**Drill cases**
+- Cross, F2L (all four slots), OLL and PLL trainers with case diagrams and several algs per case
+- Mark cases learned or in progress, then drill just those; weak cases come up more often
 
 **Keep your history**
 - Import csTimer exports (including multi-phase splits), Twisty Timer backups and generic CSV, with a preview and duplicate skipping
 - Export to JSON or CSV at any time
 
-**Planned:** audio and smart cube splits, histogram, session comparison and trainers. See the [roadmap](docs/PLAN.md).
+**Planned:** smart cube splits, histogram and session comparison. See the [roadmap](docs/PLAN.md).
 
 ## Screenshots
 
 | Stats | Phases |
 |---|---|
 | ![Stats](docs/screenshots/stats.png) | ![Phase chart](docs/screenshots/phases.png) |
-| **Timer** | **Journal** |
-| ![Timer](docs/screenshots/timer.png) | ![Journal](docs/screenshots/journal.png) |
+| **Timer** | **Trainer** |
+| ![Timer](docs/screenshots/timer.png) | ![Trainer](docs/screenshots/train.png) |
+| **Patterns** | **Journal** |
+| ![Practice patterns](docs/screenshots/patterns.png) | ![Journal](docs/screenshots/journal.png) |
 
 *Screenshots use the built-in sample session (Settings → Sample data).*
 

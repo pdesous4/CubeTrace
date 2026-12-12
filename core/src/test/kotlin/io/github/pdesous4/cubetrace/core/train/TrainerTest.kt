@@ -95,6 +95,16 @@ class TrainerTest {
         assertEquals(listOf("oll:27"), PracticeKeys.of(listOf("oll:27", "oll:21"), false, statuses = setOf(CaseStatus.LEARNING), states = states))
         // Nothing left with the status: everything, rather than nothing to practise.
         assertEquals(listOf("oll:21"), PracticeKeys.of(listOf("oll:21"), false, statuses = setOf(CaseStatus.LEARNING), states = states))
+        // Untrained: only keys with no solves (F2L per slot); everything once all have some.
+        val stats = mapOf(
+            "f2l:1@FR" to CaseStats("f2l:1@FR", 3, 0, 1500.0, 1600.0, null, 0L),
+            "oll:27" to CaseStats("oll:27", 1, 1, null, null, null, 0L), // a DNF still counts as tried
+        )
+        assertEquals(listOf("f2l:1@BL", "f2l:2@FR", "f2l:2@BL"), PracticeKeys.of(listOf("f2l:1", "f2l:2"), true, slots, untrained = true, stats = stats))
+        assertEquals(listOf("oll:21"), PracticeKeys.of(listOf("oll:27", "oll:21"), false, untrained = true, stats = stats))
+        assertEquals(listOf("oll:27"), PracticeKeys.of(listOf("oll:27"), false, untrained = true, stats = stats))
+        // With a status filter too: untrained among the cases with that status.
+        assertEquals(listOf("f2l:1@BL"), PracticeKeys.of(listOf("f2l:1", "f2l:2"), true, slots, setOf(CaseStatus.LEARNING, CaseStatus.LEARNED), states, untrained = true, stats = stats))
         assertEquals("f2l:1", CaseTag.stateKey("f2l:1@FR"))
         assertEquals("f2l:1@BL", CaseTag.stateKey("f2l:1@BL"))
         assertEquals("oll:27", CaseTag.stateKey("oll:27"))

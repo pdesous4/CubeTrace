@@ -35,7 +35,9 @@ object PracticeKeys {
     /**
      * What practice picks from: [cases], and for F2L each case in each of [slots] ("f2l:12@BL"), so
      * weighted picking finds the weak slots too. With [statuses], only the keys whose status (for F2L,
-     * in that slot) is one of them; all of them if none is, so practice never runs dry.
+     * in that slot) is one of them. With [untrained], only the keys with no solves in [stats] (keyed
+     * like the practice keys: "oll:27", "f2l:12@BL"). Each filter keeps everything when nothing
+     * passes, so practice never runs dry: once every case has a solve, it goes on with all of them.
      */
     fun of(
         cases: List<String>,
@@ -43,14 +45,22 @@ object PracticeKeys {
         slots: Set<F2lSlot> = setOf(F2lSlot.FR),
         statuses: Set<CaseStatus> = emptySet(),
         states: Map<String, TrainerCaseState> = emptyMap(),
+        untrained: Boolean = false,
+        stats: Map<String, CaseStats> = emptyMap(),
     ): List<String> {
-        val keys = if (!f2l) cases else {
+        var keys = if (!f2l) cases else {
             val chosen = F2lSlot.entries.filter { it in slots }.ifEmpty { listOf(F2lSlot.FR) }
             cases.flatMap { key -> chosen.map { CaseTag.slotKey(key, it) } }
         }
-        if (statuses.isEmpty()) return keys
-        return keys.filter { (states[CaseTag.stateKey(it)]?.status ?: CaseStatus.NOT_LEARNED) in statuses }.ifEmpty { keys }
+        if (statuses.isNotEmpty()) {
+            keys = keys.filter { (states[CaseTag.stateKey(it)]?.status ?: CaseStatus.NOT_LEARNED) in statuses }.ifEmpty { keys }
+        }
+        if (untrained) keys = keys.filter { isUntrained(it, stats) }.ifEmpty { keys }
+        return keys
     }
+
+    /** No solves of practice key [key] in [stats]. */
+    fun isUntrained(key: String, stats: Map<String, CaseStats>): Boolean = (stats[key]?.count ?: 0) == 0
 }
 
 /** Per-case results from the solves tagged with that case. Times are counted ms (+2 applied). */

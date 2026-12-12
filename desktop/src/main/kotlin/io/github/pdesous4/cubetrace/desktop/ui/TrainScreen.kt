@@ -48,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -81,7 +84,9 @@ import io.github.pdesous4.cubetrace.core.train.CaseStatus
 import io.github.pdesous4.cubetrace.core.train.CaseTag
 import io.github.pdesous4.cubetrace.core.train.Cases
 import io.github.pdesous4.cubetrace.core.train.F2lSlot
+import io.github.pdesous4.cubetrace.core.train.PracticeKeys
 import io.github.pdesous4.cubetrace.desktop.AppState
+import io.github.pdesous4.cubetrace.desktop.timer.TimerController
 import io.github.pdesous4.cubetrace.desktop.trainer.TrainerState
 import io.github.pdesous4.cubetrace.desktop.trainer.caseSet
 import io.github.pdesous4.cubetrace.desktop.trainer.chosenAlg
@@ -184,11 +189,14 @@ private fun CaseBrowser(trainer: TrainerState, set: CaseSet, t: TrainerSettings)
                     trainer.setStatuses(selected.flatMap { c -> slots.map { stateKey(c, it) } }, s)
                 }
             }
-            Spacer(Modifier.weight(1f))
+        }
+        // Practice: how cases are picked, and the train buttons.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Switch(t.weighted, { on -> trainer.updateTrainer { it.copy(weighted = on) } })
                 Text("Weak cases more often")
             }
+            Spacer(Modifier.weight(1f))
             // For F2L these count each case once per practice slot, and skip the slots where it has another status.
             val inProgress = setOf(CaseStatus.LEARNING)
             val known = setOf(CaseStatus.LEARNING, CaseStatus.LEARNED)
@@ -202,6 +210,15 @@ private fun CaseBrowser(trainer: TrainerState, set: CaseSet, t: TrainerSettings)
                 onClick = { trainer.train(set, withStatus(known).map { it.key }, known) },
                 enabled = nKnown > 0,
             ) { Text("Train in progress + learned ($nKnown)") }
+            // Cases (F2L: in each practice slot) with no solves yet; hidden once every one has some.
+            fun practiceKey(c: AlgCase, s: F2lSlot) = if (f2l) CaseTag.slotKey(c.key, s) else c.key
+            fun untrainedIn(c: AlgCase) = practiceSlots.count { PracticeKeys.isUntrained(practiceKey(c, it), stats) }
+            val nUntrained = all.sumOf(::untrainedIn)
+            if (nUntrained > 0) {
+                OutlinedButton(onClick = { trainer.train(set, all.filter { untrainedIn(it) > 0 }.map { it.key }, untrained = true) }) {
+                    Text("Train untrained ($nUntrained)")
+                }
+            }
             Button(onClick = { trainer.train(set, selected.map { it.key }) }) {
                 Text(if (selected.isEmpty()) "Train all ${all.size}" else "Train ${selected.size} selected")
             }
@@ -419,6 +436,9 @@ private fun AlgDialog(
     val customOk = custom.isNotBlank() && remember(custom) { CaseShape.solves(case, custom, slot) }
     val what = if (f2l) "${case.name} in the ${slot.label.lowercase()} slot" else case.name
     val heading = when (startCustom) { null -> "alg"; "" -> "· add your alg"; else -> "· edit your alg" }
+    // Editing or adding: the text box takes the keys straight away.
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (startCustom != null) focus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (f2l) "${case.name} $heading · ${slot.label}" else "${case.name} $heading") },
@@ -436,7 +456,7 @@ private fun AlgDialog(
                         custom, { custom = it; choice = null },
                         label = { Text("Your own") }, singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusRequester(focus),
                     )
                 }
                 if (choice == null && custom.isNotBlank() && !customOk) {
@@ -611,7 +631,7 @@ private fun Practice(state: AppState, t: TrainerSettings) {
                         if (last == null) {
                             Text("Hold space until the time turns green, then release to start", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
-                            Recap(trainer, last.trainingCase, last.scramble, t, settings.decimals)
+                            Recap(trainer, timer, last.trainingCase, last.scramble, t, settings.decimals)
                         }
                         if (t.kind == TrainerKind.CROSS) CrossPeek(timer.scramble?.text, t)
                     }
@@ -635,7 +655,8 @@ private fun practiceLabel(trainer: TrainerState, t: TrainerSettings): String {
             val n = trainer.pool(set, t).size
             val slots = if (set == CaseSet.F2L) " · " + F2lSlot.entries.filter { it in t.f2lSlots }.joinToString(", ") { it.name } else ""
             val only = if (t.statuses.isEmpty()) "" else " · " + CaseStatus.entries.filter { it in t.statuses }.joinToString(" + ") { it.label.lowercase() } + " only"
-            "${set.label} · $n case${if (n == 1) "" else "s"}$slots$only" + if (t.weighted && n > 1) " · weak cases more often" else ""
+            val untrained = if (t.untrained) " · untrained first" else ""
+            "${set.label} · $n case${if (n == 1) "" else "s"}$slots$only$untrained" + if (t.weighted && n > 1) " · weak cases more often" else ""
         }
         t.kind == TrainerKind.CROSS -> {
             val len = when {
@@ -662,7 +683,7 @@ private enum class RecapDialog { PICK, EDIT, ADD }
  * in its place), your status and stats for the case; or the optimal cross.
  */
 @Composable
-private fun Recap(trainer: TrainerState, caseKey: String?, scramble: String, t: TrainerSettings, decimals: Int) {
+private fun Recap(trainer: TrainerState, timer: TimerController, caseKey: String?, scramble: String, t: TrainerSettings, decimals: Int) {
     if (caseKey == null) return
     if (caseKey.startsWith("cross:")) {
         CrossSolutions(scramble, t.crossColors, "Optimal cross")
@@ -713,6 +734,11 @@ private fun Recap(trainer: TrainerState, caseKey: String?, scramble: String, t: 
     }
 
     dialog?.let { d ->
+        // The dialog shares the window's key handler, so typing a space must not start the timer.
+        DisposableEffect(Unit) {
+            timer.keysEnabled = false
+            onDispose { timer.keysEnabled = true }
+        }
         AlgDialog(
             case, slot, mine,
             onSave = { trainer.setAlg(case, it, slot) },

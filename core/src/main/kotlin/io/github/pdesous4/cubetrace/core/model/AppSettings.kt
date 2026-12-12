@@ -107,6 +107,8 @@ data class TrainerSettings(
     val weighted: Boolean = true,
     /** Practise only cases (F2L: cases in a slot) with these statuses; empty = any. Set by "Train in progress". */
     val statuses: Set<CaseStatus> = emptySet(),
+    /** Practise only cases (F2L: cases in a slot) with no solves yet. Set by "Train untrained". */
+    val untrained: Boolean = false,
 )
 
 /**

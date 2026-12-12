@@ -125,17 +125,23 @@ class TrainerState(
         return all.filter { it in trainer.selected }.ifEmpty { all }
     }
 
-    /** What practice picks from (see [PracticeKeys]): [pool], per chosen slot for F2L, filtered by the trainer's statuses. */
+    /** What practice picks from (see [PracticeKeys]): [pool], per chosen slot for F2L, filtered by the trainer's statuses (and to untrained cases). */
     fun practiceKeys(
         set: CaseSet,
         trainer: TrainerSettings = settings.value.trainer,
         states: Map<String, TrainerCaseState> = caseStates.value,
-    ): List<String> = PracticeKeys.of(pool(set, trainer), set == CaseSet.F2L, trainer.f2lSlots, trainer.statuses, states)
+    ): List<String> = PracticeKeys.of(
+        pool(set, trainer), set == CaseSet.F2L, trainer.f2lSlots, trainer.statuses, states,
+        untrained = trainer.untrained, stats = caseStats.value,
+    )
 
-    /** Starts practising [cases] of [set], only where their status is in [statuses] (empty = any). */
-    fun train(set: CaseSet, cases: Collection<String>, statuses: Set<CaseStatus> = emptySet()) {
+    /**
+     * Starts practising [cases] of [set], only where their status is in [statuses] (empty = any),
+     * and with [untrained] only (F2L: in the slots) where there are no solves yet.
+     */
+    fun train(set: CaseSet, cases: Collection<String>, statuses: Set<CaseStatus> = emptySet(), untrained: Boolean = false) {
         val all = Cases.of(set).map { it.key }.toSet()
-        updateTrainer { it.copy(selected = it.selected - all + cases, statuses = statuses) }
+        updateTrainer { it.copy(selected = it.selected - all + cases, statuses = statuses, untrained = untrained) }
         start()
     }
 

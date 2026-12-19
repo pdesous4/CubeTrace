@@ -24,3 +24,6 @@ desktop/src/test/kotlin/io/github/pdesous4/cubetrace/desktop/ui/LogoSheetTest.kt
 
 # Local reference copies (kept out of the repo)
 docs/reference/
+
+# Alg sources from speedcube.quest (licensed to us with credit; raw data stays local)
+docs/speedcube/

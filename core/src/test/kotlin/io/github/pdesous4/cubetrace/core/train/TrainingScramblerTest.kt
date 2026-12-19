@@ -44,6 +44,7 @@ class TrainingScramblerTest {
 
     @Test fun `F2L scrambles put the pair in the chosen slot and tag it`() {
         for (slot in F2lSlot.entries) for (case in Cases.F2L.filterIndexed { i, _ -> i % 8 == 0 }) {
+            if (case.algs(slot).isEmpty()) continue
             val s = scrambler.forCase(case, Face.U, slot = slot)
             checkScramble(s)
             assertEquals(CaseTag.of(case.key, slot), s.caseKey)

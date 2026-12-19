@@ -93,6 +93,10 @@ Releases: push a tag like `v0.1.0` and GitHub Actions builds the installer and p
 
 Most of v0.1 (the timer, stats and importers) was written with AI coding agents, on purpose: the main goal of CubeTrace is computer vision, and agents got the base app done fast. I made the architecture and stack decisions, set the rules (WCA stats, import formats, data model), and reviewed and tested the code. Commits are authored by me.
 
+## Credits
+
+The OLL, PLL and F2L algorithms in the trainer are from [speedcube.quest](https://speedcube.quest/), used with the site owner's written permission.
+
 ## License
 
 [GPL-3.0](LICENSE). CubeTrace uses [TNoodle](https://github.com/thewca/tnoodle-lib) (GPL-3.0) for WCA scrambles.

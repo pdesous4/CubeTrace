@@ -17,19 +17,15 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    // -PcaseAlgs=<file> makes GenerateCaseAlgsTest search algs for every case and write them to <file>.
-    providers.gradleProperty("caseAlgs").orNull?.let {
-        systemProperty("cubetrace.caseAlgs", rootProject.file(it).absolutePath)
-        maxHeapSize = "3g"
+    // -PspeedcubeAlgs=<file> makes ImportSpeedcubeAlgsTest write CaseAlgs.kt and F2lSlotAlgs.kt from the speedcube.quest export.
+    providers.gradleProperty("speedcubeAlgs").orNull?.let {
+        systemProperty("cubetrace.speedcubeAlgs", rootProject.file(it).absolutePath)
         testLogging.showStandardStreams = true
         outputs.upToDateWhen { false }
     }
-    // -Pf2lPlain=<file> makes GenerateCaseAlgsTest write rotation-free F2L algs for every slot to <file>.
-    providers.gradleProperty("f2lPlain").orNull?.let {
-        systemProperty("cubetrace.f2lPlain", rootProject.file(it).absolutePath)
-        maxHeapSize = "3g"
-        testLogging.showStandardStreams = true
-        outputs.upToDateWhen { false }
+    // -PspeedcubeF2l=<file> is the speedcube.quest export with the basic F2L cases (speedcube_f2l_full.json).
+    providers.gradleProperty("speedcubeF2l").orNull?.let {
+        systemProperty("cubetrace.speedcubeF2l", rootProject.file(it).absolutePath)
     }
     // -Pf2lSetups=<file> makes GenerateCaseAlgsTest write short setups for the F2L cases to <file>.
     providers.gradleProperty("f2lSetups").orNull?.let {

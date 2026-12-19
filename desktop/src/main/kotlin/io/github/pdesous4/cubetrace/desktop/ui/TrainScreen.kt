@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import java.awt.Desktop
+import java.net.URI
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -137,6 +139,14 @@ fun TrainScreen(state: AppState) {
                 }
                 TrainerKind.OLL -> CaseBrowser(trainer, CaseSet.OLL, t)
                 TrainerKind.PLL -> CaseBrowser(trainer, CaseSet.PLL, t)
+            }
+        }
+        if (t.kind != TrainerKind.CROSS) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Algorithms from", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { runCatching { Desktop.getDesktop().browse(URI("https://speedcube.quest/")) } }) {
+                    Text("speedcube.quest", style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }

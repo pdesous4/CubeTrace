@@ -57,9 +57,9 @@ fun stateKey(case: AlgCase, slot: F2lSlot = F2lSlot.FR): String = CaseTag.of(cas
 fun statusIn(states: Map<String, TrainerCaseState>, case: AlgCase, slot: F2lSlot = F2lSlot.FR): CaseStatus =
     states[stateKey(case, slot)]?.status ?: CaseStatus.NOT_LEARNED
 
-/** The user's alg for [case] in [slot] from [states], else the slot's first alg; as the case shows it ([AlgCase.shown]). */
+/** The user's alg for [case] in [slot] from [states], else the slot's first site alg (empty if the site has none for that slot); as the case shows it ([AlgCase.shown]). */
 fun chosenAlg(states: Map<String, TrainerCaseState>, case: AlgCase, slot: F2lSlot): String =
-    states[stateKey(case, slot)]?.alg?.let(case::shown) ?: case.algs(slot).firstOrNull() ?: case.alg
+    states[stateKey(case, slot)]?.alg?.let(case::shown) ?: case.algs(slot).firstOrNull() ?: ""
 
 /** The case set a trainer drills, or null for cross and random-state F2L. */
 fun TrainerSettings.caseSet(): CaseSet? = when (kind) {

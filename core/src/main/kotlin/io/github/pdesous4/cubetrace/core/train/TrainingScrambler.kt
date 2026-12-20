@@ -85,9 +85,12 @@ class TrainingScrambler(private val random: Random = Random.Default) {
      * turn) and then for WCA orientation (the grip for [crossColor], undone).
      */
     private fun f2lCase(case: AlgCase, crossColor: Face, slot: F2lSlot): TrainingScramble {
-        val setup = parseTurns(F2L_SETUPS.getValue(case.key).random(random))
+        // A site setup already puts the pair in its slot; a short front-right setup is turned there.
+        val siteSetup = if (slot == F2lSlot.FR) null else F2L_SLOT_SETUPS[CaseTag.slotKey(case.key, slot)]
+        val setup = parseTurns(siteSetup ?: F2L_SETUPS.getValue(case.key).random(random))
         val solveGrip = auf().map(Turn::of) + setup + auf().map(Turn::of)
-        val wca = (slot.viewTurns + CrossSolver.gripFor(crossColor).inverseTurns()).fold(solveGrip) { turns, rotation ->
+        val view = if (siteSetup != null) emptyList() else slot.viewTurns
+        val wca = (view + CrossSolver.gripFor(crossColor).inverseTurns()).fold(solveGrip) { turns, rotation ->
             AlgStyle.rotated(turns, rotation).drop(1)
         }
         return TrainingScramble(wca.toNotation(), CaseTag.of(case.key, slot))

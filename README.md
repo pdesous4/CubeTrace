@@ -42,7 +42,7 @@ macOS and Linux builds are planned.
 
 **Understand your progress**
 - Single, mo3, ao5, ao12, ao50, ao100 and ao1000 (current and best), using WCA trimming and DNF rules
-- Progress chart, phase chart, PB history, percentiles and sub-X counts
+- Progress chart, histogram, PB history chart, phase chart, percentiles and sub-X counts
 - Practice patterns: a calendar, streaks, and your mean by time of day and day of week, plus a daily journal
 - Training sessions (F2L, PLL, ...) are kept separate from full-solve stats
 
@@ -54,7 +54,7 @@ macOS and Linux builds are planned.
 - Import csTimer exports (including multi-phase splits), Twisty Timer backups and generic CSV, with a preview and duplicate skipping
 - Export to JSON or CSV at any time
 
-**Planned:** smart cube splits, histogram and session comparison. See the [roadmap](docs/PLAN.md).
+**Planned:** smart cube splits and session comparison. See the [roadmap](docs/PLAN.md).
 
 ## Screenshots
 

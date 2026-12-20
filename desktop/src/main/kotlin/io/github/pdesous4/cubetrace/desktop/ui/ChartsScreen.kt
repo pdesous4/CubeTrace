@@ -64,7 +64,7 @@ import kotlin.math.roundToInt
 private val RANGES = listOf(100 to "100", 500 to "500", 1000 to "1000", Int.MAX_VALUE to "All")
 
 /** What the Charts screen shows. Phases only appears for sessions with split solves. */
-private enum class ChartView(val label: String) { TIMES("Times"), PHASES("Phases"), PATTERNS("Patterns") }
+private enum class ChartView(val label: String) { TIMES("Times"), PBS("PBs"), HISTOGRAM("Histogram"), PHASES("Phases"), PATTERNS("Patterns") }
 
 @Composable
 fun ChartsScreen(state: AppState) {
@@ -102,12 +102,22 @@ fun ChartsScreen(state: AppState) {
                 }
             }
             Spacer(Modifier.weight(1f))
-            if (phasesShown) PhaseLegend(phases!!.phases, phaseWindow(phases)) else Legend()
+            if (phasesShown) PhaseLegend(phases!!.phases, phaseWindow(phases)) else if (shown == ChartView.TIMES) Legend()
         }
         if (shown == ChartView.PATTERNS) {
             val j = journal
             val p = patterns
             if (j != null && p != null) PatternsView(j, p, settings.decimals, LocalDate.now(ZoneId.systemDefault()), Modifier.weight(1f).fillMaxWidth())
+            return@Column
+        }
+        if (shown == ChartView.PBS) {
+            val start = if (range >= s.summary.count) 0 else s.summary.count - range
+            PbChart(s.summary.values, start, settings.decimals, Modifier.weight(1f).fillMaxWidth())
+            return@Column
+        }
+        if (shown == ChartView.HISTOGRAM) {
+            val start = if (range >= s.summary.count) 0 else s.summary.count - range
+            HistogramChart(s.summary.values.drop(start), settings.decimals, Modifier.weight(1f).fillMaxWidth())
             return@Column
         }
         if (phasesShown) {

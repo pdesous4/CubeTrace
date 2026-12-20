@@ -351,7 +351,9 @@ private fun CaseCard(
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CaseDiagram(case, crossColor, 108.dp, slot = slot, alg = alg) }
             Text(
-                alg, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                if (alg.isEmpty()) "No site alg for this slot. Tap to add your own." else alg,
+                style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = if (alg.isEmpty()) colors.onSurfaceVariant else colors.onSurface,
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onEditAlg).height(42.dp),
             )
             val algs = case.algs(slot)

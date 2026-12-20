@@ -6,7 +6,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import io.github.pdesous4.cubetrace.core.model.ThemeMode
+import io.github.pdesous4.cubetrace.core.model.TrainerKind
 import io.github.pdesous4.cubetrace.core.train.CaseStatus
+import io.github.pdesous4.cubetrace.core.train.F2lSlot
 import io.github.pdesous4.cubetrace.desktop.AppContainer
 import io.github.pdesous4.cubetrace.desktop.AppState
 import io.github.pdesous4.cubetrace.desktop.Screen
@@ -58,10 +60,13 @@ class ScreenshotTest {
             state.screen = screen
             repeat(10) { scene.render(t); t += 16_000_000 }
             delay(300) // let flows and layout settle
-            clickAt?.let {
-                scene.sendPointerEvent(PointerEventType.Press, it)
-                scene.sendPointerEvent(PointerEventType.Release, it)
-                repeat(5) { scene.render(t); t += 16_000_000 }
+            // The toggle row moves up or down with the legend, so the click tries both heights.
+            clickAt?.let { p ->
+                for (at in listOf(p, Offset(p.x, p.y + 34f))) {
+                    scene.sendPointerEvent(PointerEventType.Press, at)
+                    scene.sendPointerEvent(PointerEventType.Release, at)
+                    repeat(5) { scene.render(t); t += 16_000_000 }
+                }
             }
             hoverAt?.let { scene.sendPointerEvent(PointerEventType.Move, it) }
             repeat(5) { scene.render(t); t += 16_000_000 }
@@ -74,8 +79,14 @@ class ScreenshotTest {
         shot("stats", Screen.STATS)
         shot("solves", Screen.SOLVES)
         shot("charts", Screen.CHARTS, hoverAt = Offset(1180f, 600f))
-        shot("phases", Screen.CHARTS, hoverAt = Offset(1180f, 600f), clickAt = Offset(507f, 192f)) // the Phases toggle
-        shot("patterns", Screen.CHARTS, hoverAt = Offset(900f, 420f), clickAt = Offset(610f, 192f)) // the Patterns toggle
+        shot("pbs", Screen.CHARTS, hoverAt = Offset(900f, 420f), clickAt = Offset(552f, 191f)) // the PBs toggle
+        shot("histogram", Screen.CHARTS, hoverAt = Offset(900f, 420f), clickAt = Offset(699f, 191f)) // the Histogram toggle
+        shot("phases", Screen.CHARTS, hoverAt = Offset(1180f, 600f), clickAt = Offset(845f, 191f)) // the Phases toggle
+        shot("patterns", Screen.CHARTS, hoverAt = Offset(900f, 420f), clickAt = Offset(992f, 191f)) // the Patterns toggle
+        // The F2L trainer in the front-left slot: the site's own setup for that slot, as a diagram.
+        withContext(Dispatchers.Main) { state.trainer.updateTrainer { it.copy(kind = TrainerKind.F2L, f2lCases = true, f2lSlots = setOf(F2lSlot.FL)) } }
+        withTimeout(10_000) { while (state.settings.value.trainer.kind != TrainerKind.F2L) delay(20) }
+        shot("train_f2l_fl", Screen.TRAIN)
         shot("journal", Screen.JOURNAL)
         withContext(Dispatchers.Main) { scene.close() }
         scope.cancel()

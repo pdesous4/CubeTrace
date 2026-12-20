@@ -428,7 +428,8 @@ Each phase ends with something usable. ⭐ = resume-ready milestone.
 ### Phase 8: Post-MVP features
 Roughly in priority order:
 - All WCA events.
-- Histogram, PB history, session and cube comparison.
+- [x] Histogram (nice bins, DNFs apart, mean and median markers) and PB history (step chart, `Charts` > PBs) (done 2026-12-19).
+- Session and cube comparison (still open).
 - [x] Percentiles, sub-X and time patterns (§5.6): percentile and sub-X cards on Stats (auto thresholds plus a target in Settings); a Patterns view on Charts with time-of-day and day-of-week charts, a year heatmap and current/longest streaks. Ideas borrowed from flowtimer.io (reviewed 2026-12-10, done 2026-12-10).
 - Gear tracking UI and goals.
 - ZBLL / COLL trainers (cross, F2L, OLL and PLL moved to Phase 4c).

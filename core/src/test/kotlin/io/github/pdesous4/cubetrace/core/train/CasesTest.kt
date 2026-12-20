@@ -177,14 +177,15 @@ class CasesTest {
 
     // ---- F2L in the other slots -------------------------------------------------------------
 
-    @Test fun `a case in another slot has only that slot's pair out, and is the FR case seen from there`() {
+    @Test fun `a case in another slot has only that slot's pair out, in that slot's colours`() {
+        // Each slot is the site's own setup for it (a mirror case in FL and BR), not the FR case turned.
         for (c in Cases.F2L) for (slot in F2lSlot.entries) {
             val s = c.state(slot)
             assertTrue(s.crossSolved(Face.D), "${c.name} ${slot.name}")
             assertTrue(CaseShape.otherSlotsSolved(s, slot), "${c.name} ${slot.name}: another slot is out")
             assertFalse(s.f2lSolved(Face.D), "${c.name} ${slot.name}")
-            // Turning the cube back (and renaming the colours) gives the FR case.
-            assertEquals(c.state(), s.reoriented(slot.viewTurns.inverseTurns()), "${c.name} ${slot.name}")
+            val pair = CaseShape.pairStickers(s, slot)
+            assertTrue(pair.all { (face, i) -> s.sticker(face, i) in slot.cornerColors + slot.edgeColors }, "${c.name} ${slot.name}")
         }
     }
 
@@ -205,13 +206,11 @@ class CasesTest {
         assertEquals(Cases.OLL.first().algs, Cases.OLL.first().algs(F2lSlot.BL))
     }
 
-    @Test fun `turned back to the front, a slot's pair sits where the FR pair does, in that slot's colours`() {
-        // What the case diagram draws for another slot.
+    @Test fun `the pair of each case in each slot is five stickers`() {
+        // A corner and an edge: the pair the diagram draws for that slot.
         for (c in Cases.F2L) for (slot in F2lSlot.entries) {
-            val view = c.state(slot).applyTurns(slot.viewTurns.inverseTurns())
-            val pair = CaseShape.pairStickers(view, slot)
-            assertEquals(CaseShape.pairStickers(c.state()), pair, "${c.name} ${slot.name}")
-            assertTrue(pair.all { (face, i) -> view.sticker(face, i) in slot.cornerColors }, "${c.name} ${slot.name}")
+            val s = c.state(slot)
+            assertTrue(CaseShape.pairStickers(s, slot).size == 5, "${c.name} ${slot.name}")
         }
     }
 

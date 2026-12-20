@@ -56,7 +56,12 @@ data class AlgCase(
         if (slot == F2lSlot.FR || set != CaseSet.F2L) algs else F2L_SLOT_ALGS[CaseTag.slotKey(key, slot)].orEmpty().sortedWith(AlgStyle.ORDER)
 
     /** The case with its pair in [slot]: the FR state seen after the slot's view rotation. */
-    fun state(slot: F2lSlot): Cube3 = if (slot == F2lSlot.FR) state() else state().reoriented(slot.viewTurns)
+    fun state(slot: F2lSlot): Cube3 {
+        if (slot == F2lSlot.FR) return state()
+        // The site's setup for this slot (F2L_SLOT_SETUPS) is the case as the site shows it there.
+        val setup = if (set == CaseSet.F2L) F2L_SLOT_SETUPS[CaseTag.slotKey(key, slot)] else null
+        return setup?.let { Cube3.SOLVED.applyTurns(parseTurns(it)).normalized() } ?: state().reoriented(slot.viewTurns)
+    }
 
     /**
      * The case in the solve grip, made by undoing [alg] (or [using]) from solved. An alg with
